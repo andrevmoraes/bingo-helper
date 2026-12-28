@@ -61,7 +61,7 @@ export function CardEditorModal({
 
   return (
     <div
-      className="modal-backdrop"
+      className="modal-backdrop modal-backdrop-mobile-sheet"
       role="dialog"
       aria-modal="true"
       aria-labelledby="editor-modal-title"
@@ -69,7 +69,7 @@ export function CardEditorModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="modal-dialog">
+      <div className="modal-dialog modal-mobile-sheet">
         <div className="modal-header">
           <div>
             <h2 id="editor-modal-title">

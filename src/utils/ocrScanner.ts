@@ -1,5 +1,5 @@
 import { createWorker, PSM, type Worker } from 'tesseract.js';
-import type { CropRect, ScanCellResult, ScanProgress } from '../types/bingo';
+import type { QuadCrop, ScanCellResult, ScanProgress } from '../types/bingo';
 import { extractAndPreprocessCells } from './imageProcessing';
 
 const COLUMN_RANGES: ReadonlyArray<[number, number]> = [
@@ -106,7 +106,7 @@ export function parseOcrNumberForColumn(
  */
 export async function scanBingoCardImage(
   imageSrc: string,
-  crop: CropRect,
+  quad: QuadCrop,
   options?: {
     marginRatio?: number;
     onProgress?: (progress: ScanProgress) => void;
@@ -119,10 +119,10 @@ export async function scanBingoCardImage(
     phase: 'preprocessing',
     current: 0,
     total: 24,
-    message: 'Recortando e preparando as 24 células da cartela...',
+    message: 'Endireitando perspectiva e recortando as 24 células...',
   });
 
-  const cells = await extractAndPreprocessCells(imageSrc, crop, options?.marginRatio ?? 0.12);
+  const cells = await extractAndPreprocessCells(imageSrc, quad, options?.marginRatio ?? 0.12);
 
   if (options?.signal?.aborted) {
     throw new DOMException('Escaneamento cancelado.', 'AbortError');

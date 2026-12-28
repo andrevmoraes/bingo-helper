@@ -61,6 +61,20 @@ export interface CropRect {
   height: number;
 }
 
+/** Normalized 2D point (0..1 relative to image width/height) */
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
+/** Four independent corners (clockwise: top-left, top-right, bottom-right, bottom-left) */
+export interface QuadCrop {
+  tl: Point2D;
+  tr: Point2D;
+  br: Point2D;
+  bl: Point2D;
+}
+
 export interface ScanCellResult {
   row: number;
   col: number;

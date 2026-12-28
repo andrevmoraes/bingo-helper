@@ -1,51 +1,184 @@
-import type { BingoCard, WinMode } from '../types/bingo';
+import type { BingoCard, BingoCellValue, CardColor, WinMode } from '../types/bingo';
+import { CARD_COLORS, createCardId } from './bingoLogic';
 
-const STORAGE_KEY = 'bingo-helper:v1';
+/**
+ * Primary storage key — kept stable across app updates so users never lose
+ * their scanned cards or called numbers when new versions are deployed.
+ */
+export const STORAGE_KEY = 'bingo-helper:v1';
+const BACKUP_STORAGE_KEY = 'bingo-helper:v1:backup';
 
 export interface PersistedState {
+  schemaVersion: number;
   cards: BingoCard[];
   calledNumbers: number[];
   winMode: WinMode;
   soundEnabled: boolean;
+  updatedAt: number;
 }
 
-const DEFAULT_STATE: PersistedState = {
+const VALID_COLORS = new Set<CardColor>(CARD_COLORS.map((c) => c.id));
+const VALID_MODES = new Set<WinMode>(['line', 'full', 'corners', 'x', 'horizontal']);
+
+export const DEFAULT_PERSISTED_STATE: PersistedState = {
+  schemaVersion: 2,
   cards: [],
   calledNumbers: [],
   winMode: 'line',
   soundEnabled: true,
+  updatedAt: 0,
 };
 
-export function loadPersistedState(): PersistedState {
+function sanitizeGrid(rawGrid: unknown): BingoCellValue[][] | null {
+  if (!Array.isArray(rawGrid) || rawGrid.length !== 5) return null;
+
+  const grid: BingoCellValue[][] = [];
+  for (let r = 0; r < 5; r++) {
+    const rawRow = rawGrid[r];
+    if (!Array.isArray(rawRow) || rawRow.length !== 5) return null;
+    const row: BingoCellValue[] = [];
+    for (let c = 0; c < 5; c++) {
+      if (r === 2 && c === 2) {
+        row.push(null);
+      } else {
+        const val = rawRow[c];
+        if (typeof val === 'number' && Number.isInteger(val) && val >= 1 && val <= 75) {
+          row.push(val);
+        } else {
+          row.push(null);
+        }
+      }
+    }
+    grid.push(row);
+  }
+
+  return grid;
+}
+
+function sanitizeCard(raw: unknown, fallbackIndex: number): BingoCard | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const grid = sanitizeGrid(obj.grid);
+  if (!grid) return null;
+
+  const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id : createCardId();
+  const name =
+    typeof obj.name === 'string' && obj.name.trim()
+      ? obj.name.trim().slice(0, 40)
+      : `Cartela #${fallbackIndex + 1}`;
+  const color: CardColor =
+    typeof obj.color === 'string' && VALID_COLORS.has(obj.color as CardColor)
+      ? (obj.color as CardColor)
+      : CARD_COLORS[fallbackIndex % CARD_COLORS.length].id;
+  const createdAt = typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
+    ? obj.createdAt
+    : Date.now();
+
+  return { id, name, color, grid, createdAt };
+}
+
+/**
+ * Parses and migrates raw persisted JSON from any previous or current app version
+ * without discarding valid cards or called numbers.
+ */
+export function parsePersistedPayload(raw: string | null): PersistedState | null {
+  if (!raw) return null;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_STATE;
-    const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return null;
 
-    const cards = Array.isArray(parsed.cards) ? parsed.cards : [];
-    const calledNumbers = Array.isArray(parsed.calledNumbers)
-      ? parsed.calledNumbers.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= 75)
-      : [];
+    const rawCards = Array.isArray(parsed.cards) ? parsed.cards : [];
+    const cards: BingoCard[] = [];
+    rawCards.forEach((item, idx) => {
+      const clean = sanitizeCard(item, idx);
+      if (clean) cards.push(clean);
+    });
+
+    const rawCalled = Array.isArray(parsed.calledNumbers) ? parsed.calledNumbers : [];
+    const seenCalled = new Set<number>();
+    const calledNumbers: number[] = [];
+    for (const n of rawCalled) {
+      if (typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 75 && !seenCalled.has(n)) {
+        seenCalled.add(n);
+        calledNumbers.push(n);
+      }
+    }
+
     const winMode: WinMode =
-      parsed.winMode === 'line' ||
-      parsed.winMode === 'full' ||
-      parsed.winMode === 'corners' ||
-      parsed.winMode === 'x' ||
-      parsed.winMode === 'horizontal'
-        ? parsed.winMode
+      typeof parsed.winMode === 'string' && VALID_MODES.has(parsed.winMode as WinMode)
+        ? (parsed.winMode as WinMode)
         : 'line';
-    const soundEnabled = typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true;
 
-    return { cards, calledNumbers, winMode, soundEnabled };
+    const soundEnabled = typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true;
+    const updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now();
+
+    return {
+      schemaVersion: 2,
+      cards,
+      calledNumbers,
+      winMode,
+      soundEnabled,
+      updatedAt,
+    };
   } catch {
-    return DEFAULT_STATE;
+    return null;
   }
 }
 
-export function savePersistedState(state: PersistedState): void {
+export function loadPersistedState(): PersistedState {
+  if (typeof window === 'undefined') return DEFAULT_PERSISTED_STATE;
+
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    const primary = parsePersistedPayload(window.localStorage.getItem(STORAGE_KEY));
+    if (primary) return primary;
+
+    // Fallback to shadow backup if primary key was somehow corrupted
+    const backup = parsePersistedPayload(window.localStorage.getItem(BACKUP_STORAGE_KEY));
+    if (backup) {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(backup));
+      return backup;
+    }
   } catch {
-    // Ignore storage quota errors gracefully
+    // Ignore storage access errors (e.g. private browsing restrictions)
   }
+
+  return DEFAULT_PERSISTED_STATE;
+}
+
+export function savePersistedState(
+  state: Omit<PersistedState, 'schemaVersion' | 'updatedAt'>
+): boolean {
+  if (typeof window === 'undefined') return false;
+
+  const payload: PersistedState = {
+    schemaVersion: 2,
+    cards: state.cards,
+    calledNumbers: state.calledNumbers,
+    winMode: state.winMode,
+    soundEnabled: state.soundEnabled,
+    updatedAt: Date.now(),
+  };
+
+  try {
+    const serialized = JSON.stringify(payload);
+    window.localStorage.setItem(STORAGE_KEY, serialized);
+    window.localStorage.setItem(BACKUP_STORAGE_KEY, serialized);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function exportStateAsJson(
+  state: Omit<PersistedState, 'schemaVersion' | 'updatedAt'>
+): string {
+  const payload: PersistedState = {
+    schemaVersion: 2,
+    cards: state.cards,
+    calledNumbers: state.calledNumbers,
+    winMode: state.winMode,
+    soundEnabled: state.soundEnabled,
+    updatedAt: Date.now(),
+  };
+  return JSON.stringify(payload, null, 2);
 }

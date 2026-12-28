@@ -1,10 +1,11 @@
-import { Camera, Plus, Volume2, VolumeX } from 'lucide-react';
+import { Camera, HardDrive, Plus, Volume2, VolumeX } from 'lucide-react';
 
 interface HeaderProps {
   cardCount: number;
   calledCount: number;
   soundEnabled: boolean;
   onToggleSound: () => void;
+  onOpenBackup: () => void;
   onOpenScanner: () => void;
   onOpenManualCreate: () => void;
 }
@@ -14,6 +15,7 @@ export function Header({
   calledCount,
   soundEnabled,
   onToggleSound,
+  onOpenBackup,
   onOpenScanner,
   onOpenManualCreate,
 }: HeaderProps) {
@@ -28,13 +30,24 @@ export function Header({
             <h1 className="brand-title">Bingo Helper</h1>
             <p className="brand-subtitle">
               {cardCount === 0
-                ? 'Scanner OCR local e conferidor de cartelas 5×5'
-                : `${cardCount} ${cardCount === 1 ? 'cartela ativa' : 'cartelas ativas'} • ${calledCount}/75 números cantados`}
+                ? 'Scanner OCR local e conferidor 5×5'
+                : `${cardCount} ${cardCount === 1 ? 'cartela' : 'cartelas'} • ${calledCount}/75 cantados • salvo localmente`}
             </p>
           </div>
         </div>
 
         <nav className="header-actions" aria-label="Ações principais">
+          <button
+            id="btn-open-backup"
+            type="button"
+            className="btn btn-secondary btn-icon"
+            onClick={onOpenBackup}
+            title="Dados salvos localmente e backup"
+            aria-label="Dados salvos localmente e backup"
+          >
+            <HardDrive size={17} />
+          </button>
+
           <button
             id="btn-toggle-sound"
             type="button"
@@ -44,7 +57,7 @@ export function Header({
             aria-label={soundEnabled ? 'Desativar sons' : 'Ativar sons'}
             aria-pressed={soundEnabled}
           >
-            {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+            {soundEnabled ? <Volume2 size={17} /> : <VolumeX size={17} />}
           </button>
 
           <button
@@ -54,7 +67,7 @@ export function Header({
             onClick={onOpenManualCreate}
           >
             <Plus size={16} />
-            <span>Manual</span>
+            <span className="hide-xs">Manual</span>
           </button>
 
           <button
@@ -64,7 +77,7 @@ export function Header({
             onClick={onOpenScanner}
           >
             <Camera size={16} />
-            <span>Escanear Cartela</span>
+            <span>Escanear</span>
           </button>
         </nav>
       </div>

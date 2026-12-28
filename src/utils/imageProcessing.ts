@@ -1,4 +1,4 @@
-import type { BingoCellValue, CropRect } from '../types/bingo';
+import type { BingoCellValue, CropRect, Point2D, QuadCrop } from '../types/bingo';
 
 export interface ProcessedCellImages {
   row: number;
@@ -7,8 +7,76 @@ export interface ProcessedCellImages {
   ocrDataUrl: string;
   /** Alternative softer grayscale/tight-cropped variant for fallback OCR pass */
   fallbackDataUrl: string;
-  /** Original cropped cell image for human visual review */
+  /** Original rectified cell image for human visual review */
   previewDataUrl: string;
+}
+
+export interface HomographyCoeffs {
+  a: number;
+  b: number;
+  c: number;
+  d: number;
+  e: number;
+  f: number;
+  g: number;
+  h: number;
+}
+
+export function rectToQuad(rect: CropRect): QuadCrop {
+  return {
+    tl: { x: rect.x, y: rect.y },
+    tr: { x: rect.x + rect.width, y: rect.y },
+    br: { x: rect.x + rect.width, y: rect.y + rect.height },
+    bl: { x: rect.x, y: rect.y + rect.height },
+  };
+}
+
+/**
+ * Closed-form 2D projective homography mapping the unit square [0,1]x[0,1]
+ * onto an arbitrary quadrilateral (tl, tr, br, bl).
+ */
+export function computeUnitSquareToQuadHomography(quad: QuadCrop): HomographyCoeffs {
+  const { x: x0, y: y0 } = quad.tl;
+  const { x: x1, y: y1 } = quad.tr;
+  const { x: x2, y: y2 } = quad.br;
+  const { x: x3, y: y3 } = quad.bl;
+
+  const dx1 = x1 - x2;
+  const dx2 = x3 - x2;
+  const dx3 = x0 - x1 + x2 - x3;
+  const dy1 = y1 - y2;
+  const dy2 = y3 - y2;
+  const dy3 = y0 - y1 + y2 - y3;
+
+  const det = dx1 * dy2 - dx2 * dy1;
+  let g = 0;
+  let h = 0;
+  if (Math.abs(det) > 1e-8) {
+    g = (dx3 * dy2 - dx2 * dy3) / det;
+    h = (dx1 * dy3 - dx3 * dy1) / det;
+  }
+
+  return {
+    a: x1 - x0 + g * x1,
+    b: x3 - x0 + h * x3,
+    c: x0,
+    d: y1 - y0 + g * y1,
+    e: y3 - y0 + h * y3,
+    f: y0,
+    g,
+    h,
+  };
+}
+
+export function projectUnitPoint(H: HomographyCoeffs, u: number, v: number): Point2D {
+  const denom = H.g * u + H.h * v + 1;
+  if (Math.abs(denom) < 1e-8) {
+    return { x: H.c, y: H.f };
+  }
+  return {
+    x: (H.a * u + H.b * v + H.c) / denom,
+    y: (H.d * u + H.e * v + H.f) / denom,
+  };
 }
 
 export function loadImageElement(src: string): Promise<HTMLImageElement> {
@@ -37,7 +105,7 @@ export function readFileAsDataUrl(file: File | Blob): Promise<string> {
 }
 
 /**
- * Normalizes large camera photos (e.g. 4000x3000) down to a fast, crisp working resolution
+ * Normalizes large camera photos down to a fast, crisp working resolution
  * while preserving aspect ratio.
  */
 export async function normalizeImageDataUrl(src: string, maxDimension = 1600): Promise<string> {
@@ -71,6 +139,109 @@ export async function rotateImageDataUrl(src: string, deltaDegrees: 90 | -90): P
   ctx.drawImage(img, -img.naturalWidth / 2, -img.naturalHeight / 2);
 
   return canvas.toDataURL('image/jpeg', 0.92);
+}
+
+/**
+ * Warps an arbitrary 4-corner quadrilateral from a tilted/skewed photo into
+ * a flat, upright square canvas using inverse homography + bilinear interpolation.
+ */
+export function warpQuadToSquareCanvas(
+  img: HTMLImageElement,
+  quad: QuadCrop,
+  outSize = 750
+): HTMLCanvasElement {
+  const srcW = img.naturalWidth;
+  const srcH = img.naturalHeight;
+
+  const srcCanvas = document.createElement('canvas');
+  srcCanvas.width = srcW;
+  srcCanvas.height = srcH;
+  const sctx = srcCanvas.getContext('2d', { willReadFrequently: true });
+
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = outSize;
+  outCanvas.height = outSize;
+  const octx = outCanvas.getContext('2d', { willReadFrequently: true });
+
+  if (!sctx || !octx) return outCanvas;
+
+  sctx.drawImage(img, 0, 0, srcW, srcH);
+  const srcData = sctx.getImageData(0, 0, srcW, srcH).data;
+
+  const pixelQuad: QuadCrop = {
+    tl: { x: quad.tl.x * srcW, y: quad.tl.y * srcH },
+    tr: { x: quad.tr.x * srcW, y: quad.tr.y * srcH },
+    br: { x: quad.br.x * srcW, y: quad.br.y * srcH },
+    bl: { x: quad.bl.x * srcW, y: quad.bl.y * srcH },
+  };
+
+  const H = computeUnitSquareToQuadHomography(pixelQuad);
+  const outImageData = octx.createImageData(outSize, outSize);
+  const dst = outImageData.data;
+
+  const invSize = 1 / (outSize - 1);
+  const maxX = srcW - 1;
+  const maxY = srcH - 1;
+
+  for (let py = 0; py < outSize; py++) {
+    const v = py * invSize;
+    const bv = H.b * v + H.c;
+    const ev = H.e * v + H.f;
+    const hv = H.h * v + 1;
+
+    for (let px = 0; px < outSize; px++) {
+      const u = px * invSize;
+      const denom = H.g * u + hv;
+      const sx = (H.a * u + bv) / denom;
+      const sy = (H.d * u + ev) / denom;
+
+      const outIdx = (py * outSize + px) * 4;
+
+      if (sx < 0 || sy < 0 || sx >= maxX || sy >= maxY) {
+        const cx = Math.min(maxX, Math.max(0, Math.round(sx)));
+        const cy = Math.min(maxY, Math.max(0, Math.round(sy)));
+        const si = (cy * srcW + cx) * 4;
+        dst[outIdx] = srcData[si];
+        dst[outIdx + 1] = srcData[si + 1];
+        dst[outIdx + 2] = srcData[si + 2];
+        dst[outIdx + 3] = 255;
+        continue;
+      }
+
+      const x0 = Math.floor(sx);
+      const y0 = Math.floor(sy);
+      const fx = sx - x0;
+      const fy = sy - y0;
+      const ifx = 1 - fx;
+      const ify = 1 - fy;
+
+      const w00 = ifx * ify;
+      const w10 = fx * ify;
+      const w01 = ifx * fy;
+      const w11 = fx * fy;
+
+      const i00 = (y0 * srcW + x0) * 4;
+      const i10 = i00 + 4;
+      const i01 = i00 + srcW * 4;
+      const i11 = i01 + 4;
+
+      dst[outIdx] = srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11;
+      dst[outIdx + 1] =
+        srcData[i00 + 1] * w00 +
+        srcData[i10 + 1] * w10 +
+        srcData[i01 + 1] * w01 +
+        srcData[i11 + 1] * w11;
+      dst[outIdx + 2] =
+        srcData[i00 + 2] * w00 +
+        srcData[i10 + 2] * w10 +
+        srcData[i01 + 2] * w01 +
+        srcData[i11 + 2] * w11;
+      dst[outIdx + 3] = 255;
+    }
+  }
+
+  octx.putImageData(outImageData, 0, 0);
+  return outCanvas;
 }
 
 /**
@@ -116,12 +287,10 @@ export function computeOtsuThreshold(gray: Uint8ClampedArray): number {
 }
 
 /**
- * Renders a cropped cell into an OCR-ready high-contrast padded canvas.
- * Automatically removes thin leftover border lines touching the edges and
- * inverts light-text-on-dark-background cells.
+ * Renders a cropped cell from the rectified grid canvas into an OCR-ready high-contrast padded canvas.
  */
 function buildProcessedCellCanvas(
-  img: HTMLImageElement,
+  source: CanvasImageSource,
   sx: number,
   sy: number,
   sw: number,
@@ -142,7 +311,7 @@ function buildProcessedCellCanvas(
   wctx.fillRect(0, 0, innerSize, innerSize);
   wctx.imageSmoothingEnabled = true;
   wctx.imageSmoothingQuality = 'high';
-  wctx.drawImage(img, sx, sy, sw, sh, 0, 0, innerSize, innerSize);
+  wctx.drawImage(source, sx, sy, sw, sh, 0, 0, innerSize, innerSize);
 
   const imageData = wctx.getImageData(0, 0, innerSize, innerSize);
   const data = imageData.data;
@@ -159,7 +328,6 @@ function buildProcessedCellCanvas(
     if (lum > maxLum) maxLum = lum;
   }
 
-  // Contrast stretch to use full 0..255 range when contrast is sufficient
   const range = Math.max(1, maxLum - minLum);
   if (range > 18) {
     for (let i = 0; i < pixelCount; i++) {
@@ -234,7 +402,6 @@ function buildProcessedCellCanvas(
       data[idx + 3] = 255;
     }
   } else {
-    // Soft high-contrast grayscale (useful fallback for thin/faint fonts)
     for (let i = 0; i < pixelCount; i++) {
       const idx = i * 4;
       const v = gray[i] > 185 ? 255 : gray[i];
@@ -261,7 +428,7 @@ function buildProcessedCellCanvas(
 }
 
 function buildPreviewDataUrl(
-  img: HTMLImageElement,
+  source: CanvasImageSource,
   sx: number,
   sy: number,
   sw: number,
@@ -276,26 +443,23 @@ function buildPreviewDataUrl(
 
   ctx.fillStyle = '#FFFFFF';
   ctx.fillRect(0, 0, size, size);
-  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, size, size);
+  ctx.drawImage(source, sx, sy, sw, sh, 0, 0, size, size);
   return canvas.toDataURL('image/jpeg', 0.85);
 }
 
 /**
- * Slices a cropped 5x5 grid area into 24 preprocessed cells (skipping center [2][2] FREE).
+ * Rectifies a 4-corner quadrilateral (handling perspective tilt/rotation) into a crisp
+ * flat 5x5 grid and slices it into 24 preprocessed cells (skipping center [2][2] FREE).
  */
 export async function extractAndPreprocessCells(
   imageSrc: string,
-  crop: CropRect,
+  quad: QuadCrop,
   marginRatio = 0.12
 ): Promise<ProcessedCellImages[]> {
   const img = await loadImageElement(imageSrc);
-  const gridX = crop.x * img.naturalWidth;
-  const gridY = crop.y * img.naturalHeight;
-  const gridW = crop.width * img.naturalWidth;
-  const gridH = crop.height * img.naturalHeight;
-
-  const cellW = gridW / 5;
-  const cellH = gridH / 5;
+  const flatSize = 750;
+  const flatCanvas = warpQuadToSquareCanvas(img, quad, flatSize);
+  const cellSize = flatSize / 5;
 
   const cells: ProcessedCellImages[] = [];
 
@@ -303,30 +467,32 @@ export async function extractAndPreprocessCells(
     for (let col = 0; col < 5; col++) {
       if (row === 2 && col === 2) continue;
 
-      const rawX = gridX + col * cellW;
-      const rawY = gridY + row * cellH;
+      const rawX = col * cellSize;
+      const rawY = row * cellSize;
 
-      const insetX = cellW * marginRatio;
-      const insetY = cellH * marginRatio;
-      const sx = Math.max(0, rawX + insetX);
-      const sy = Math.max(0, rawY + insetY);
-      const sw = Math.max(4, cellW - insetX * 2);
-      const sh = Math.max(4, cellH - insetY * 2);
+      const inset = cellSize * marginRatio;
+      const sx = rawX + inset;
+      const sy = rawY + inset;
+      const sw = Math.max(4, cellSize - inset * 2);
+      const sh = Math.max(4, cellSize - inset * 2);
 
-      // Slightly tighter inset for fallback pass to eliminate thick borders
-      const tightInsetX = cellW * Math.min(0.2, marginRatio + 0.05);
-      const tightInsetY = cellH * Math.min(0.2, marginRatio + 0.05);
-      const fsx = Math.max(0, rawX + tightInsetX);
-      const fsy = Math.max(0, rawY + tightInsetY);
-      const fsw = Math.max(4, cellW - tightInsetX * 2);
-      const fsh = Math.max(4, cellH - tightInsetY * 2);
+      const tightInset = cellSize * Math.min(0.2, marginRatio + 0.05);
+      const fsx = rawX + tightInset;
+      const fsy = rawY + tightInset;
+      const fsw = Math.max(4, cellSize - tightInset * 2);
+      const fsh = Math.max(4, cellSize - tightInset * 2);
 
       cells.push({
         row,
         col,
-        ocrDataUrl: buildProcessedCellCanvas(img, sx, sy, sw, sh, { binarize: true, thresholdBias: -6 }),
-        fallbackDataUrl: buildProcessedCellCanvas(img, fsx, fsy, fsw, fsh, { binarize: false }),
-        previewDataUrl: buildPreviewDataUrl(img, rawX, rawY, cellW, cellH),
+        ocrDataUrl: buildProcessedCellCanvas(flatCanvas, sx, sy, sw, sh, {
+          binarize: true,
+          thresholdBias: -6,
+        }),
+        fallbackDataUrl: buildProcessedCellCanvas(flatCanvas, fsx, fsy, fsw, fsh, {
+          binarize: false,
+        }),
+        previewDataUrl: buildPreviewDataUrl(flatCanvas, rawX, rawY, cellSize, cellSize),
       });
     }
   }
@@ -341,7 +507,7 @@ export async function extractAndPreprocessCells(
 export function generateSampleBingoCardImage(): {
   dataUrl: string;
   expectedGrid: BingoCellValue[][];
-  suggestedCrop: CropRect;
+  suggestedQuad: QuadCrop;
 } {
   const width = 760;
   const height = 960;
@@ -350,7 +516,6 @@ export function generateSampleBingoCardImage(): {
   canvas.height = height;
   const ctx = canvas.getContext('2d');
 
-  // Deterministic-looking but fresh valid 5x5 grid
   const ranges: [number, number][] = [
     [1, 15],
     [16, 30],
@@ -373,18 +538,15 @@ export function generateSampleBingoCardImage(): {
     Array.from({ length: 5 }, (_, c) => (r === 2 && c === 2 ? null : columns[c][r]))
   );
 
-  // Grid bounding box on the generated card
   const gridLeft = 80;
   const gridTop = 260;
   const gridSize = 600;
   const cellSize = gridSize / 5;
 
   if (ctx) {
-    // Table surface backdrop
     ctx.fillStyle = '#E6DFD3';
     ctx.fillRect(0, 0, width, height);
 
-    // Paper card shadow + sheet
     ctx.save();
     ctx.shadowColor = 'rgba(28, 36, 48, 0.16)';
     ctx.shadowBlur = 24;
@@ -393,19 +555,16 @@ export function generateSampleBingoCardImage(): {
     ctx.fillRect(48, 48, width - 96, height - 96);
     ctx.restore();
 
-    // Decorative outer card border
     ctx.strokeStyle = '#1E2A3A';
     ctx.lineWidth = 4;
     ctx.strokeRect(64, 64, width - 128, height - 128);
 
-    // Top title
     ctx.fillStyle = '#1E2A3A';
     ctx.font = '700 26px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('CARTELA OFICIAL • 75 BOLAS', width / 2, 114);
 
-    // B-I-N-G-O header band
     ctx.fillStyle = '#C93B2B';
     ctx.fillRect(gridLeft, 152, gridSize, 96);
 
@@ -416,26 +575,23 @@ export function generateSampleBingoCardImage(): {
       ctx.fillText(letter, gridLeft + c * cellSize + cellSize / 2, 202);
     });
 
-    // 5x5 cells
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(gridLeft, gridTop, gridSize, gridSize);
 
     ctx.strokeStyle = '#1E2A3A';
     ctx.lineWidth = 3.5;
     for (let i = 0; i <= 5; i++) {
-      // Vertical
       ctx.beginPath();
       ctx.moveTo(gridLeft + i * cellSize, gridTop);
       ctx.lineTo(gridLeft + i * cellSize, gridTop + gridSize);
       ctx.stroke();
-      // Horizontal
+
       ctx.beginPath();
       ctx.moveTo(gridLeft, gridTop + i * cellSize);
       ctx.lineTo(gridLeft + gridSize, gridTop + i * cellSize);
       ctx.stroke();
     }
 
-    // Print numbers clearly
     for (let r = 0; r < 5; r++) {
       for (let c = 0; c < 5; c++) {
         const cx = gridLeft + c * cellSize + cellSize / 2;
@@ -462,7 +618,6 @@ export function generateSampleBingoCardImage(): {
       }
     }
 
-    // Subtle footer serial number
     ctx.fillStyle = '#7A8390';
     ctx.font = '500 18px monospace';
     ctx.fillText('SÉRIE #BH-2026 • MODELO DE TESTE', width / 2, height - 80);
@@ -471,11 +626,11 @@ export function generateSampleBingoCardImage(): {
   return {
     dataUrl: canvas.toDataURL('image/png'),
     expectedGrid,
-    suggestedCrop: {
+    suggestedQuad: rectToQuad({
       x: gridLeft / width,
       y: gridTop / height,
       width: gridSize / width,
       height: gridSize / height,
-    },
+    }),
   };
 }
