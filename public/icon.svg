@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#FAF7F2"/>
+  <rect x="44" y="44" width="424" height="424" rx="76" fill="#FFFFFF" stroke="#1C2430" stroke-width="20"/>
+  <rect x="44" y="44" width="424" height="108" rx="76" fill="#1C2430"/>
+  <rect x="44" y="100" width="424" height="52" fill="#1C2430"/>
+  <text x="256" y="120" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-weight="800" font-size="60" letter-spacing="18" fill="#FAF7F2">BINGO</text>
+  <g stroke="#D9D2C5" stroke-width="8">
+    <line x1="185" y1="152" x2="185" y2="468"/>
+    <line x1="327" y1="152" x2="327" y2="468"/>
+    <line x1="44" y1="258" x2="468" y2="258"/>
+    <line x1="44" y1="364" x2="468" y2="364"/>
+  </g>
+  <circle cx="115" cy="205" r="36" fill="#D94436" opacity="0.9"/>
+  <circle cx="256" cy="311" r="36" fill="#1B7A54" opacity="0.92"/>
+  <circle cx="397" cy="416" r="36" fill="#D94436" opacity="0.9"/>
+  <text x="115" y="218" text-anchor="middle" font-family="monospace" font-weight="700" font-size="34" fill="#FFFFFF">07</text>
+  <text x="256" y="324" text-anchor="middle" font-family="system-ui, sans-serif" font-weight="800" font-size="38" fill="#FFFFFF">★</text>
+  <text x="397" y="429" text-anchor="middle" font-family="monospace" font-weight="700" font-size="34" fill="#FFFFFF">72</text>
+  <text x="256" y="218" text-anchor="middle" font-family="monospace" font-weight="700" font-size="34" fill="#1C2430">34</text>
+  <text x="397" y="218" text-anchor="middle" font-family="monospace" font-weight="700" font-size="34" fill="#1C2430">65</text>
+  <text x="115" y="324" text-anchor="middle" font-family="monospace" font-weight="700" font-size="34" fill="#1C2430">14</text>
+  <text x="397" y="324" text-anchor="middle" font-family="monospace" font-weight="700" font-size="34" fill="#1C2430">61</text>
+  <text x="115" y="429" text-anchor="middle" font-family="monospace" font-weight="700" font-size="34" fill="#1C2430">03</text>
+  <text x="256" y="429" text-anchor="middle" font-family="monospace" font-weight="700" font-size="34" fill="#1C2430">41</text>
+</svg>
