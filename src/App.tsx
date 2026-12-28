@@ -15,6 +15,7 @@ import {
   loadPersistedState,
   parsePersistedPayload,
   savePersistedState,
+  type KeypadSide,
   type PersistedState,
 } from './utils/storage';
 import { Header } from './components/Header';
@@ -33,9 +34,10 @@ export function App() {
   const [calledNumbers, setCalledNumbers] = useState<number[]>(initial.calledNumbers);
   const [winMode, setWinMode] = useState<WinMode>(initial.winMode);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(initial.soundEnabled);
+  const [keypadSide, setKeypadSide] = useState<KeypadSide>(initial.keypadSide);
   const [lastFeedback, setLastFeedback] = useState<CallFeedback | null>(null);
 
-  // Mobile single-screen card focus ('all' shows every card stacked, or specific card ID)
+  // Mobile / foldable single-card focus ('all' shows every card stacked, or specific card ID)
   const [focusedCardId, setFocusedCardId] = useState<string>('first');
 
   // Modals
@@ -45,11 +47,11 @@ export function App() {
   const [editingCard, setEditingCard] = useState<BingoCard | 'new' | null>(null);
 
   // Keep latest state ref for synchronous flush on pagehide/beforeunload
-  const stateRef = useRef({ cards, calledNumbers, winMode, soundEnabled });
+  const stateRef = useRef({ cards, calledNumbers, winMode, soundEnabled, keypadSide });
   useEffect(() => {
-    stateRef.current = { cards, calledNumbers, winMode, soundEnabled };
-    savePersistedState({ cards, calledNumbers, winMode, soundEnabled });
-  }, [cards, calledNumbers, winMode, soundEnabled]);
+    stateRef.current = { cards, calledNumbers, winMode, soundEnabled, keypadSide };
+    savePersistedState({ cards, calledNumbers, winMode, soundEnabled, keypadSide });
+  }, [cards, calledNumbers, winMode, soundEnabled, keypadSide]);
 
   // Extra persistence safeguard on page hide & cross-tab storage sync
   useEffect(() => {
@@ -65,6 +67,7 @@ export function App() {
       setCalledNumbers(synced.calledNumbers);
       setWinMode(synced.winMode);
       setSoundEnabled(synced.soundEnabled);
+      setKeypadSide(synced.keypadSide);
     };
 
     window.addEventListener('pagehide', flushNow);
@@ -129,7 +132,7 @@ export function App() {
     if (!alreadyCalled) {
       const nextCalled = [...calledNumbers, num];
       setCalledNumbers(nextCalled);
-      savePersistedState({ cards, calledNumbers: nextCalled, winMode, soundEnabled });
+      savePersistedState({ cards, calledNumbers: nextCalled, winMode, soundEnabled, keypadSide });
       if (soundEnabled) {
         if (matchedCards.length > 0) playMatchSound();
         else playMissSound();
@@ -152,7 +155,7 @@ export function App() {
 
     const nextCalled = calledNumbers.filter((n) => n !== num);
     setCalledNumbers(nextCalled);
-    savePersistedState({ cards, calledNumbers: nextCalled, winMode, soundEnabled });
+    savePersistedState({ cards, calledNumbers: nextCalled, winMode, soundEnabled, keypadSide });
 
     setLastFeedback({
       number: num,
@@ -176,7 +179,7 @@ export function App() {
     if (calledNumbers.length === 0) return;
     setCalledNumbers([]);
     setLastFeedback(null);
-    savePersistedState({ cards, calledNumbers: [], winMode, soundEnabled });
+    savePersistedState({ cards, calledNumbers: [], winMode, soundEnabled, keypadSide });
   };
 
   const handleSaveCard = (savedCard: BingoCard) => {
@@ -187,7 +190,7 @@ export function App() {
 
     setCards(nextCards);
     setFocusedCardId(savedCard.id);
-    savePersistedState({ cards: nextCards, calledNumbers, winMode, soundEnabled });
+    savePersistedState({ cards: nextCards, calledNumbers, winMode, soundEnabled, keypadSide });
     setIsScannerOpen(false);
     setEditingCard(null);
   };
@@ -197,7 +200,7 @@ export function App() {
     if (!confirmed) return;
     const nextCards = cards.filter((c) => c.id !== card.id);
     setCards(nextCards);
-    savePersistedState({ cards: nextCards, calledNumbers, winMode, soundEnabled });
+    savePersistedState({ cards: nextCards, calledNumbers, winMode, soundEnabled, keypadSide });
   };
 
   const handleLoadDemoCards = () => {
@@ -208,7 +211,7 @@ export function App() {
     setFocusedCardId(demo1.id);
     setCalledNumbers([]);
     setLastFeedback(null);
-    savePersistedState({ cards: nextCards, calledNumbers: [], winMode, soundEnabled });
+    savePersistedState({ cards: nextCards, calledNumbers: [], winMode, soundEnabled, keypadSide });
   };
 
   const handleRestoreState = (restored: PersistedState) => {
@@ -216,12 +219,14 @@ export function App() {
     setCalledNumbers(restored.calledNumbers);
     setWinMode(restored.winMode);
     setSoundEnabled(restored.soundEnabled);
+    setKeypadSide(restored.keypadSide);
     setLastFeedback(null);
     savePersistedState({
       cards: restored.cards,
       calledNumbers: restored.calledNumbers,
       winMode: restored.winMode,
       soundEnabled: restored.soundEnabled,
+      keypadSide: restored.keypadSide,
     });
   };
 
@@ -302,7 +307,7 @@ export function App() {
             </p>
           </section>
         ) : (
-          <div className="game-cockpit">
+          <div className={`game-cockpit keypad-side-${keypadSide}`}>
             {/* Cards workspace column */}
             <div className="game-cards-column">
               <WinBanner winners={winners} onResetRound={handleResetRound} />
@@ -352,7 +357,7 @@ export function App() {
                 </div>
               </div>
 
-              {/* Mobile card switcher tabs when 2+ cards so active card + keypad fit in one screen */}
+              {/* Quick card switcher tabs for portrait phones & Z Fold square screen */}
               {cards.length > 1 && (
                 <div className="mobile-card-tabs" role="tablist" aria-label="Alternar cartela visível">
                   {evaluatedCards.map(({ card, evaluation }) => {
@@ -433,11 +438,15 @@ export function App() {
               </section>
             </div>
 
-            {/* Built-in Numeric Keypad Column (sticky left on desktop, docked bottom on mobile) */}
+            {/* Built-in Numeric Keypad Column (side-by-side on Z Fold & desktop, docked bottom on portrait phone) */}
             <NumberCallerBar
               calledNumbers={calledNumbers}
               lastFeedback={lastFeedback}
               keyboardActive={!anyModalOpen}
+              keypadSide={keypadSide}
+              onToggleKeypadSide={() =>
+                setKeypadSide((prev) => (prev === 'right' ? 'left' : 'right'))
+              }
               onCallNumber={handleCallNumber}
               onRemoveNumber={handleRemoveNumber}
               onOpenBoard={() => setIsBoardOpen(true)}

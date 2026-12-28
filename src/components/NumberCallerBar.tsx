@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  ArrowLeftRight,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -12,12 +13,15 @@ import {
   X,
 } from 'lucide-react';
 import type { CallFeedback } from '../types/bingo';
+import type { KeypadSide } from '../utils/storage';
 import { formatBingoNumber, getLetterForNumber } from '../utils/bingoLogic';
 
 interface NumberCallerBarProps {
   calledNumbers: number[];
   lastFeedback: CallFeedback | null;
   keyboardActive: boolean;
+  keypadSide: KeypadSide;
+  onToggleKeypadSide: () => void;
   onCallNumber: (num: number) => void;
   onRemoveNumber: (num: number) => void;
   onOpenBoard: () => void;
@@ -32,6 +36,8 @@ export function NumberCallerBar({
   calledNumbers,
   lastFeedback,
   keyboardActive,
+  keypadSide,
+  onToggleKeypadSide,
   onCallNumber,
   onRemoveNumber,
   onOpenBoard,
@@ -312,7 +318,7 @@ export function NumberCallerBar({
         </>
       )}
 
-      {/* Quick utility row: Board 1-75 + New Round */}
+      {/* Quick utility row: Board 1-75 + New Round + Side Swap */}
       <div className="keypad-tools-row">
         <button
           id="btn-open-board"
@@ -321,7 +327,7 @@ export function NumberCallerBar({
           onClick={onOpenBoard}
         >
           <Grid3x3 size={15} />
-          <span>Tabela 1–75 ({calledNumbers.length})</span>
+          <span>Tabela ({calledNumbers.length})</span>
         </button>
 
         {calledNumbers.length > 0 && (
@@ -333,9 +339,28 @@ export function NumberCallerBar({
             title="Limpa apenas os números cantados e mantém suas cartelas"
           >
             <RotateCcw size={14} />
-            <span>Nova Rodada</span>
+            <span>Nova</span>
           </button>
         )}
+
+        <button
+          id="btn-swap-keypad-side"
+          type="button"
+          className="btn btn-secondary btn-sm keypad-swap-btn"
+          onClick={onToggleKeypadSide}
+          title={
+            keypadSide === 'right'
+              ? 'Mover teclado para a esquerda'
+              : 'Mover teclado para a direita'
+          }
+          aria-label={
+            keypadSide === 'right'
+              ? 'Mover teclado para a esquerda'
+              : 'Mover teclado para a direita'
+          }
+        >
+          <ArrowLeftRight size={14} />
+        </button>
 
         {!keypadExpanded && (
           <button

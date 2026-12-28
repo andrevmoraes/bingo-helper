@@ -19,6 +19,7 @@ import {
   ScanLine,
   Sparkles,
   Video,
+  Wand2,
   X,
 } from 'lucide-react';
 import type {
@@ -47,6 +48,7 @@ import {
   rectToQuad,
   rotateImageDataUrl,
 } from '../utils/imageProcessing';
+import { detectBingoGridAuto } from '../utils/gridDetector';
 import { scanBingoCardImage } from '../utils/ocrScanner';
 
 type ScannerStep = 'capture' | 'crop' | 'review';
@@ -105,7 +107,9 @@ export function ScannerModal({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
 
-  // OCR state
+  // OCR & auto-detection state
+  const [isDetecting, setIsDetecting] = useState(false);
+  const [detectionNote, setDetectionNote] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
   const [scanProgress, setScanProgress] = useState<ScanProgress | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -218,6 +222,77 @@ export function ScannerModal({
     };
   }, [stopCamera]);
 
+  const runOcrWithQuad = useCallback(
+    async (src: string, targetQuad: QuadCrop) => {
+      abortControllerRef.current?.abort();
+      setScanError(null);
+      setIsScanning(true);
+
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      try {
+        const results = await scanBingoCardImage(src, targetQuad, {
+          marginRatio,
+          onProgress: setScanProgress,
+          signal: controller.signal,
+        });
+
+        const nextGrid: BingoCellValue[][] = results.map((row, rIdx) =>
+          row.map((cell, cIdx) => (rIdx === 2 && cIdx === 2 ? null : cell.value))
+        );
+
+        setScanResults(results);
+        setGrid(nextGrid);
+
+        let firstFlagged = { row: 0, col: 0 };
+        outer: for (let r = 0; r < 5; r++) {
+          for (let c = 0; c < 5; c++) {
+            if (r === 2 && c === 2) continue;
+            if (results[r][c].needsReview) {
+              firstFlagged = { row: r, col: c };
+              break outer;
+            }
+          }
+        }
+        setSelectedCell(firstFlagged);
+        setStep('review');
+      } catch (err) {
+        if (!(err instanceof DOMException && err.name === 'AbortError')) {
+          setScanError(
+            err instanceof Error
+              ? `Erro no OCR: ${err.message}`
+              : 'Não foi possível ler a imagem. Tente ajustar os 4 cantos.'
+          );
+        }
+      } finally {
+        setIsScanning(false);
+        abortControllerRef.current = null;
+      }
+    },
+    [marginRatio]
+  );
+
+  const processCapturedImage = useCallback(
+    async (normalizedUrl: string, autoStartScan = true) => {
+      setImageSrc(normalizedUrl);
+      setStep('crop');
+      setScanError(null);
+      setIsDetecting(true);
+      setDetectionNote('Detectando grade 5×5 e separando cabeçalho B-I-N-G-O...');
+
+      const detection = await detectBingoGridAuto(normalizedUrl);
+      setIsDetecting(false);
+      setQuad(detection.quad);
+      setDetectionNote(detection.reason);
+
+      if (autoStartScan && detection.detected) {
+        void runOcrWithQuad(normalizedUrl, detection.quad);
+      }
+    },
+    [runOcrWithQuad]
+  );
+
   const handleFileSelected = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -227,9 +302,7 @@ export function ScannerModal({
     try {
       const rawUrl = await readFileAsDataUrl(file);
       const normalized = await normalizeImageDataUrl(rawUrl, 1600);
-      setImageSrc(normalized);
-      setQuad(DEFAULT_QUAD);
-      setStep('crop');
+      await processCapturedImage(normalized, true);
     } catch (err) {
       setScanError(err instanceof Error ? err.message : 'Erro ao abrir imagem.');
     } finally {
@@ -253,25 +326,37 @@ export function ScannerModal({
     setLiveCameraOpen(false);
 
     const normalized = await normalizeImageDataUrl(dataUrl, 1600);
-    setImageSrc(normalized);
-    setQuad(rectToQuad({ x: 0.14, y: 0.14, width: 0.72, height: 0.72 }));
-    setStep('crop');
+    await processCapturedImage(normalized, true);
   };
 
-  const handleUseSampleCard = () => {
+  const handleUseSampleCard = async () => {
     stopCamera();
     setLiveCameraOpen(false);
     setScanError(null);
     const sample = generateSampleBingoCardImage();
-    setImageSrc(sample.dataUrl);
-    setQuad(sample.suggestedQuad);
-    setStep('crop');
+    await processCapturedImage(sample.dataUrl, true);
   };
 
   const handleRotate = async (degrees: 90 | -90) => {
-    if (!imageSrc || isScanning) return;
+    if (!imageSrc || isScanning || isDetecting) return;
     const rotated = await rotateImageDataUrl(imageSrc, degrees);
     setImageSrc(rotated);
+    setIsDetecting(true);
+    setDetectionNote('Recalculando grade após rotação...');
+    const detection = await detectBingoGridAuto(rotated);
+    setIsDetecting(false);
+    setQuad(detection.quad);
+    setDetectionNote(detection.reason);
+  };
+
+  const handleRedetectGrid = async () => {
+    if (!imageSrc || isScanning || isDetecting) return;
+    setIsDetecting(true);
+    setDetectionNote('Detectando grade 5×5...');
+    const detection = await detectBingoGridAuto(imageSrc);
+    setIsDetecting(false);
+    setQuad(detection.quad);
+    setDetectionNote(detection.reason);
   };
 
   // Interactive 4-corner perspective quad pointer handlers
@@ -280,7 +365,7 @@ export function ScannerModal({
       e.preventDefault();
       e.stopPropagation();
       const box = cropBoxRef.current;
-      if (!box || isScanning) return;
+      if (!box || isScanning || isDetecting) return;
 
       const rect = box.getBoundingClientRect();
       (e.currentTarget as Element).setPointerCapture(e.pointerId);
@@ -367,51 +452,8 @@ export function ScannerModal({
   }, [quad]);
 
   const handleRunOcr = async () => {
-    if (!imageSrc || isScanning) return;
-    setScanError(null);
-    setIsScanning(true);
-
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    try {
-      const results = await scanBingoCardImage(imageSrc, quad, {
-        marginRatio,
-        onProgress: setScanProgress,
-        signal: controller.signal,
-      });
-
-      const nextGrid: BingoCellValue[][] = results.map((row, rIdx) =>
-        row.map((cell, cIdx) => (rIdx === 2 && cIdx === 2 ? null : cell.value))
-      );
-
-      setScanResults(results);
-      setGrid(nextGrid);
-
-      let firstFlagged = { row: 0, col: 0 };
-      outer: for (let r = 0; r < 5; r++) {
-        for (let c = 0; c < 5; c++) {
-          if (r === 2 && c === 2) continue;
-          if (results[r][c].needsReview) {
-            firstFlagged = { row: r, col: c };
-            break outer;
-          }
-        }
-      }
-      setSelectedCell(firstFlagged);
-      setStep('review');
-    } catch (err) {
-      if (!(err instanceof DOMException && err.name === 'AbortError')) {
-        setScanError(
-          err instanceof Error
-            ? `Erro no OCR: ${err.message}`
-            : 'Não foi possível ler a imagem. Tente melhorar o enquadramento.'
-        );
-      }
-    } finally {
-      setIsScanning(false);
-      abortControllerRef.current = null;
-    }
+    if (!imageSrc || isScanning || isDetecting) return;
+    await runOcrWithQuad(imageSrc, quad);
   };
 
   const validation = useMemo(() => validateCardGrid(grid), [grid]);
@@ -670,9 +712,28 @@ export function ScannerModal({
           {step === 'crop' && imageSrc && (
             <div>
               <p className="cropper-tip">
-                Arraste cada <strong>bolinha amarela individualmente</strong> até os 4 cantos dos
-                números (funciona mesmo em fotos tortas!). Deixe o cabeçalho B-I-N-G-O fora.
+                {detectionNote ??
+                  'Arraste cada bolinha amarela individualmente até os 4 cantos dos números (deixe o cabeçalho B-I-N-G-O fora).'}
               </p>
+
+              {isScanning && scanProgress && (
+                <div className="scan-progress-box" role="status" aria-live="polite" style={{ marginTop: 0, marginBottom: 12 }}>
+                  <div className="scan-progress-head">
+                    <span>{scanProgress.message}</span>
+                    <span style={{ fontFamily: 'var(--font-mono)' }}>{progressPct}%</span>
+                  </div>
+                  <div className="scan-progress-track">
+                    <div
+                      className="scan-progress-fill"
+                      style={{
+                        width: `${
+                          scanProgress.phase === 'loading-worker' ? 12 : Math.max(6, progressPct)
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="cropper-stage-wrap">
                 <div
@@ -768,67 +829,58 @@ export function ScannerModal({
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    onClick={() => handleRotate(-90)}
-                    disabled={isScanning}
+                    onClick={handleRedetectGrid}
+                    disabled={isScanning || isDetecting}
+                    title="Detectar grade 5x5 automaticamente"
                   >
-                    <RotateCcw size={15} />
-                    <span>Girar Esq.</span>
+                    <Wand2 size={14} />
+                    <span>Auto</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleRotate(-90)}
+                    disabled={isScanning || isDetecting}
+                  >
+                    <RotateCcw size={14} />
+                    <span>Esq.</span>
                   </button>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => handleRotate(90)}
-                    disabled={isScanning}
+                    disabled={isScanning || isDetecting}
                   >
-                    <RotateCw size={15} />
-                    <span>Girar Dir.</span>
+                    <RotateCw size={14} />
+                    <span>Dir.</span>
                   </button>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => setQuad(DEFAULT_QUAD)}
-                    disabled={isScanning}
+                    disabled={isScanning || isDetecting}
                     title="Resetar grade 5x5 para o centro"
                   >
                     <Maximize2 size={14} />
-                    <span>Centralizar</span>
+                    <span>Centro</span>
                   </button>
                 </div>
 
                 <label className="cropper-slider-group">
-                  <span>Recorte de bordas:</span>
+                  <span>Bordas:</span>
                   <input
                     type="range"
                     min={6}
                     max={20}
                     value={Math.round(marginRatio * 100)}
                     onChange={(e) => setMarginRatio(Number(e.target.value) / 100)}
-                    disabled={isScanning}
+                    disabled={isScanning || isDetecting}
                   />
                   <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
                     {Math.round(marginRatio * 100)}%
                   </span>
                 </label>
               </div>
-
-              {isScanning && scanProgress && (
-                <div className="scan-progress-box" role="status" aria-live="polite">
-                  <div className="scan-progress-head">
-                    <span>{scanProgress.message}</span>
-                    <span style={{ fontFamily: 'var(--font-mono)' }}>{progressPct}%</span>
-                  </div>
-                  <div className="scan-progress-track">
-                    <div
-                      className="scan-progress-fill"
-                      style={{
-                        width: `${
-                          scanProgress.phase === 'loading-worker' ? 12 : Math.max(6, progressPct)
-                        }%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
             </div>
           )}
 
@@ -1003,26 +1055,46 @@ export function ScannerModal({
 
           {step === 'crop' && (
             <>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => {
-                  abortControllerRef.current?.abort();
-                  setIsScanning(false);
-                  setStep('capture');
-                }}
-              >
-                Trocar Foto
-              </button>
+              {isScanning ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    abortControllerRef.current?.abort();
+                    setIsScanning(false);
+                    setDetectionNote('Leitura pausada — ajuste os 4 cantos amarelos e clique em Escanear.');
+                  }}
+                >
+                  Ajustar 4 Cantos
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    abortControllerRef.current?.abort();
+                    setIsScanning(false);
+                    setStep('capture');
+                  }}
+                >
+                  Trocar Foto
+                </button>
+              )}
               <button
                 id="btn-start-ocr-scan"
                 type="button"
                 className="btn btn-primary"
                 onClick={handleRunOcr}
-                disabled={isScanning}
+                disabled={isScanning || isDetecting}
               >
                 <ScanLine size={18} />
-                <span>{isScanning ? 'Lendo cartela...' : 'Escanear 24 Números'}</span>
+                <span>
+                  {isDetecting
+                    ? 'Detectando grade...'
+                    : isScanning
+                      ? 'Lendo cartela...'
+                      : 'Escanear 24 Números'}
+                </span>
               </button>
             </>
           )}
@@ -1034,7 +1106,7 @@ export function ScannerModal({
                 className="btn btn-secondary"
                 onClick={() => setStep('crop')}
               >
-                Voltar ao Recorte
+                Ajustar Recorte
               </button>
               <button
                 id="btn-save-scanned-card"

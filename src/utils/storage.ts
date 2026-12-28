@@ -8,12 +8,15 @@ import { CARD_COLORS, createCardId } from './bingoLogic';
 export const STORAGE_KEY = 'bingo-helper:v1';
 const BACKUP_STORAGE_KEY = 'bingo-helper:v1:backup';
 
+export type KeypadSide = 'right' | 'left';
+
 export interface PersistedState {
   schemaVersion: number;
   cards: BingoCard[];
   calledNumbers: number[];
   winMode: WinMode;
   soundEnabled: boolean;
+  keypadSide: KeypadSide;
   updatedAt: number;
 }
 
@@ -26,6 +29,7 @@ export const DEFAULT_PERSISTED_STATE: PersistedState = {
   calledNumbers: [],
   winMode: 'line',
   soundEnabled: true,
+  keypadSide: 'right',
   updatedAt: 0,
 };
 
@@ -110,6 +114,7 @@ export function parsePersistedPayload(raw: string | null): PersistedState | null
         : 'line';
 
     const soundEnabled = typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true;
+    const keypadSide: KeypadSide = parsed.keypadSide === 'left' ? 'left' : 'right';
     const updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now();
 
     return {
@@ -118,6 +123,7 @@ export function parsePersistedPayload(raw: string | null): PersistedState | null
       calledNumbers,
       winMode,
       soundEnabled,
+      keypadSide,
       updatedAt,
     };
   } catch {
@@ -146,7 +152,9 @@ export function loadPersistedState(): PersistedState {
 }
 
 export function savePersistedState(
-  state: Omit<PersistedState, 'schemaVersion' | 'updatedAt'>
+  state: Omit<PersistedState, 'schemaVersion' | 'updatedAt' | 'keypadSide'> & {
+    keypadSide?: KeypadSide;
+  }
 ): boolean {
   if (typeof window === 'undefined') return false;
 
@@ -156,6 +164,7 @@ export function savePersistedState(
     calledNumbers: state.calledNumbers,
     winMode: state.winMode,
     soundEnabled: state.soundEnabled,
+    keypadSide: state.keypadSide ?? 'right',
     updatedAt: Date.now(),
   };
 
@@ -170,7 +179,9 @@ export function savePersistedState(
 }
 
 export function exportStateAsJson(
-  state: Omit<PersistedState, 'schemaVersion' | 'updatedAt'>
+  state: Omit<PersistedState, 'schemaVersion' | 'updatedAt' | 'keypadSide'> & {
+    keypadSide?: KeypadSide;
+  }
 ): string {
   const payload: PersistedState = {
     schemaVersion: 2,
@@ -178,6 +189,7 @@ export function exportStateAsJson(
     calledNumbers: state.calledNumbers,
     winMode: state.winMode,
     soundEnabled: state.soundEnabled,
+    keypadSide: state.keypadSide ?? 'right',
     updatedAt: Date.now(),
   };
   return JSON.stringify(payload, null, 2);
