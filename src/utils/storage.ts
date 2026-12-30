@@ -9,6 +9,7 @@ export const STORAGE_KEY = 'bingo-helper:v1';
 const BACKUP_STORAGE_KEY = 'bingo-helper:v1:backup';
 
 export type KeypadSide = 'right' | 'left';
+export type ThemeMode = 'system' | 'light' | 'dark';
 
 export interface PersistedState {
   schemaVersion: number;
@@ -17,6 +18,7 @@ export interface PersistedState {
   winMode: WinMode;
   soundEnabled: boolean;
   keypadSide: KeypadSide;
+  themeMode: ThemeMode;
   updatedAt: number;
 }
 
@@ -30,6 +32,7 @@ export const DEFAULT_PERSISTED_STATE: PersistedState = {
   winMode: 'line',
   soundEnabled: true,
   keypadSide: 'right',
+  themeMode: 'system',
   updatedAt: 0,
 };
 
@@ -115,6 +118,8 @@ export function parsePersistedPayload(raw: string | null): PersistedState | null
 
     const soundEnabled = typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true;
     const keypadSide: KeypadSide = parsed.keypadSide === 'left' ? 'left' : 'right';
+    const themeMode: ThemeMode =
+      parsed.themeMode === 'dark' || parsed.themeMode === 'light' ? parsed.themeMode : 'system';
     const updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now();
 
     return {
@@ -124,6 +129,7 @@ export function parsePersistedPayload(raw: string | null): PersistedState | null
       winMode,
       soundEnabled,
       keypadSide,
+      themeMode,
       updatedAt,
     };
   } catch {
@@ -152,8 +158,9 @@ export function loadPersistedState(): PersistedState {
 }
 
 export function savePersistedState(
-  state: Omit<PersistedState, 'schemaVersion' | 'updatedAt' | 'keypadSide'> & {
+  state: Omit<PersistedState, 'schemaVersion' | 'updatedAt' | 'keypadSide' | 'themeMode'> & {
     keypadSide?: KeypadSide;
+    themeMode?: ThemeMode;
   }
 ): boolean {
   if (typeof window === 'undefined') return false;
@@ -165,6 +172,7 @@ export function savePersistedState(
     winMode: state.winMode,
     soundEnabled: state.soundEnabled,
     keypadSide: state.keypadSide ?? 'right',
+    themeMode: state.themeMode ?? 'system',
     updatedAt: Date.now(),
   };
 
@@ -179,8 +187,9 @@ export function savePersistedState(
 }
 
 export function exportStateAsJson(
-  state: Omit<PersistedState, 'schemaVersion' | 'updatedAt' | 'keypadSide'> & {
+  state: Omit<PersistedState, 'schemaVersion' | 'updatedAt' | 'keypadSide' | 'themeMode'> & {
     keypadSide?: KeypadSide;
+    themeMode?: ThemeMode;
   }
 ): string {
   const payload: PersistedState = {
@@ -190,6 +199,7 @@ export function exportStateAsJson(
     winMode: state.winMode,
     soundEnabled: state.soundEnabled,
     keypadSide: state.keypadSide ?? 'right',
+    themeMode: state.themeMode ?? 'system',
     updatedAt: Date.now(),
   };
   return JSON.stringify(payload, null, 2);

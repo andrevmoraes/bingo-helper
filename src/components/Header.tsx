@@ -1,20 +1,31 @@
-import { Camera, HardDrive, Plus, Volume2, VolumeX } from 'lucide-react';
+import { Camera, HardDrive, Monitor, Moon, Plus, Sun, Volume2, VolumeX } from 'lucide-react';
+import type { ThemeMode } from '../utils/storage';
 
 interface HeaderProps {
   cardCount: number;
   calledCount: number;
   soundEnabled: boolean;
+  themeMode: ThemeMode;
   onToggleSound: () => void;
+  onCycleTheme: () => void;
   onOpenBackup: () => void;
   onOpenScanner: () => void;
   onOpenManualCreate: () => void;
 }
 
+const THEME_LABELS: Record<ThemeMode, string> = {
+  system: 'Tema: Automático (segue o celular)',
+  dark: 'Tema: Escuro OLED (Windows Phone)',
+  light: 'Tema: Claro',
+};
+
 export function Header({
   cardCount,
   calledCount,
   soundEnabled,
+  themeMode,
   onToggleSound,
+  onCycleTheme,
   onOpenBackup,
   onOpenScanner,
   onOpenManualCreate,
@@ -37,6 +48,23 @@ export function Header({
         </div>
 
         <nav className="header-actions" aria-label="Ações principais">
+          <button
+            id="btn-cycle-theme"
+            type="button"
+            className="btn btn-secondary btn-icon"
+            onClick={onCycleTheme}
+            title={THEME_LABELS[themeMode]}
+            aria-label={THEME_LABELS[themeMode]}
+          >
+            {themeMode === 'system' ? (
+              <Monitor size={17} />
+            ) : themeMode === 'dark' ? (
+              <Moon size={17} />
+            ) : (
+              <Sun size={17} />
+            )}
+          </button>
+
           <button
             id="btn-open-backup"
             type="button"

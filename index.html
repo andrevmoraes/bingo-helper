@@ -8,12 +8,26 @@
       name="description"
       content="Tire foto das suas cartelas de bingo 5x5, escaneie os números automaticamente direto no navegador e valide os números cantados em tempo real."
     />
-    <meta name="theme-color" content="#1C2430" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F5F0E6" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000" />
+    <meta name="color-scheme" content="light dark" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Bingo Helper" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="manifest" href="./manifest.webmanifest" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('bingo-helper:v1');
+          var mode = raw ? (JSON.parse(raw).themeMode || 'system') : 'system';
+          var dark =
+            mode === 'dark' ||
+            (mode !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.setAttribute('data-resolved-theme', dark ? 'dark' : 'light');
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

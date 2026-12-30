@@ -17,6 +17,7 @@ import {
   savePersistedState,
   type KeypadSide,
   type PersistedState,
+  type ThemeMode,
 } from './utils/storage';
 import { Header } from './components/Header';
 import { NumberCallerBar } from './components/NumberCallerBar';
@@ -35,6 +36,7 @@ export function App() {
   const [winMode, setWinMode] = useState<WinMode>(initial.winMode);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(initial.soundEnabled);
   const [keypadSide, setKeypadSide] = useState<KeypadSide>(initial.keypadSide);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(initial.themeMode);
   const [lastFeedback, setLastFeedback] = useState<CallFeedback | null>(null);
 
   // Mobile / foldable single-card focus ('all' shows every card stacked, or specific card ID)
@@ -46,12 +48,26 @@ export function App() {
   const [isBackupOpen, setIsBackupOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<BingoCard | 'new' | null>(null);
 
-  // Keep latest state ref for synchronous flush on pagehide/beforeunload
-  const stateRef = useRef({ cards, calledNumbers, winMode, soundEnabled, keypadSide });
+  // Live system theme sync (matches Android/iOS dark mode automatically when themeMode === 'system')
   useEffect(() => {
-    stateRef.current = { cards, calledNumbers, winMode, soundEnabled, keypadSide };
-    savePersistedState({ cards, calledNumbers, winMode, soundEnabled, keypadSide });
-  }, [cards, calledNumbers, winMode, soundEnabled, keypadSide]);
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const applyTheme = () => {
+      const resolved =
+        themeMode === 'dark' || (themeMode === 'system' && media.matches) ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-resolved-theme', resolved);
+    };
+
+    applyTheme();
+    media.addEventListener('change', applyTheme);
+    return () => media.removeEventListener('change', applyTheme);
+  }, [themeMode]);
+
+  // Keep latest state ref for synchronous flush on pagehide/beforeunload
+  const stateRef = useRef({ cards, calledNumbers, winMode, soundEnabled, keypadSide, themeMode });
+  useEffect(() => {
+    stateRef.current = { cards, calledNumbers, winMode, soundEnabled, keypadSide, themeMode };
+    savePersistedState({ cards, calledNumbers, winMode, soundEnabled, keypadSide, themeMode });
+  }, [cards, calledNumbers, winMode, soundEnabled, keypadSide, themeMode]);
 
   // Extra persistence safeguard on page hide & cross-tab storage sync
   useEffect(() => {
@@ -68,6 +84,7 @@ export function App() {
       setWinMode(synced.winMode);
       setSoundEnabled(synced.soundEnabled);
       setKeypadSide(synced.keypadSide);
+      setThemeMode(synced.themeMode);
     };
 
     window.addEventListener('pagehide', flushNow);
@@ -132,7 +149,14 @@ export function App() {
     if (!alreadyCalled) {
       const nextCalled = [...calledNumbers, num];
       setCalledNumbers(nextCalled);
-      savePersistedState({ cards, calledNumbers: nextCalled, winMode, soundEnabled, keypadSide });
+      savePersistedState({
+        cards,
+        calledNumbers: nextCalled,
+        winMode,
+        soundEnabled,
+        keypadSide,
+        themeMode,
+      });
       if (soundEnabled) {
         if (matchedCards.length > 0) playMatchSound();
         else playMissSound();
@@ -155,7 +179,14 @@ export function App() {
 
     const nextCalled = calledNumbers.filter((n) => n !== num);
     setCalledNumbers(nextCalled);
-    savePersistedState({ cards, calledNumbers: nextCalled, winMode, soundEnabled, keypadSide });
+    savePersistedState({
+      cards,
+      calledNumbers: nextCalled,
+      winMode,
+      soundEnabled,
+      keypadSide,
+      themeMode,
+    });
 
     setLastFeedback({
       number: num,
@@ -179,7 +210,14 @@ export function App() {
     if (calledNumbers.length === 0) return;
     setCalledNumbers([]);
     setLastFeedback(null);
-    savePersistedState({ cards, calledNumbers: [], winMode, soundEnabled, keypadSide });
+    savePersistedState({
+      cards,
+      calledNumbers: [],
+      winMode,
+      soundEnabled,
+      keypadSide,
+      themeMode,
+    });
   };
 
   const handleSaveCard = (savedCard: BingoCard) => {
@@ -190,7 +228,14 @@ export function App() {
 
     setCards(nextCards);
     setFocusedCardId(savedCard.id);
-    savePersistedState({ cards: nextCards, calledNumbers, winMode, soundEnabled, keypadSide });
+    savePersistedState({
+      cards: nextCards,
+      calledNumbers,
+      winMode,
+      soundEnabled,
+      keypadSide,
+      themeMode,
+    });
     setIsScannerOpen(false);
     setEditingCard(null);
   };
@@ -200,7 +245,14 @@ export function App() {
     if (!confirmed) return;
     const nextCards = cards.filter((c) => c.id !== card.id);
     setCards(nextCards);
-    savePersistedState({ cards: nextCards, calledNumbers, winMode, soundEnabled, keypadSide });
+    savePersistedState({
+      cards: nextCards,
+      calledNumbers,
+      winMode,
+      soundEnabled,
+      keypadSide,
+      themeMode,
+    });
   };
 
   const handleLoadDemoCards = () => {
@@ -211,7 +263,14 @@ export function App() {
     setFocusedCardId(demo1.id);
     setCalledNumbers([]);
     setLastFeedback(null);
-    savePersistedState({ cards: nextCards, calledNumbers: [], winMode, soundEnabled, keypadSide });
+    savePersistedState({
+      cards: nextCards,
+      calledNumbers: [],
+      winMode,
+      soundEnabled,
+      keypadSide,
+      themeMode,
+    });
   };
 
   const handleRestoreState = (restored: PersistedState) => {
@@ -220,6 +279,7 @@ export function App() {
     setWinMode(restored.winMode);
     setSoundEnabled(restored.soundEnabled);
     setKeypadSide(restored.keypadSide);
+    setThemeMode(restored.themeMode);
     setLastFeedback(null);
     savePersistedState({
       cards: restored.cards,
@@ -227,7 +287,12 @@ export function App() {
       winMode: restored.winMode,
       soundEnabled: restored.soundEnabled,
       keypadSide: restored.keypadSide,
+      themeMode: restored.themeMode,
     });
+  };
+
+  const handleCycleTheme = () => {
+    setThemeMode((prev) => (prev === 'system' ? 'dark' : prev === 'dark' ? 'light' : 'system'));
   };
 
   const almostWinCount = evaluatedCards.filter(
@@ -240,7 +305,9 @@ export function App() {
         cardCount={cards.length}
         calledCount={calledNumbers.length}
         soundEnabled={soundEnabled}
+        themeMode={themeMode}
         onToggleSound={() => setSoundEnabled((prev) => !prev)}
+        onCycleTheme={handleCycleTheme}
         onOpenBackup={() => setIsBackupOpen(true)}
         onOpenScanner={() => setIsScannerOpen(true)}
         onOpenManualCreate={() => setEditingCard('new')}
