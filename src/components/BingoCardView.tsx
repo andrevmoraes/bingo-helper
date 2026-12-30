@@ -51,6 +51,9 @@ export function BingoCardView({
             aria-hidden="true"
           />
           <h3 className="bingo-card-name">{card.name}</h3>
+          <span className="card-inline-progress">
+            {evaluation.markedCount}/{evaluation.totalNumbers}
+          </span>
         </div>
 
         <div className="bingo-card-actions">
