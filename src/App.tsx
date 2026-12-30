@@ -29,6 +29,7 @@ import {
   type KeypadSide,
   type PersistedState,
   type ThemeMode,
+  type VoiceMode,
 } from './utils/storage';
 import { Header } from './components/Header';
 import { NumberCallerBar } from './components/NumberCallerBar';
@@ -48,6 +49,7 @@ export function App() {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(initial.soundEnabled);
   const [keypadSide, setKeypadSide] = useState<KeypadSide>(initial.keypadSide);
   const [themeMode, setThemeMode] = useState<ThemeMode>(initial.themeMode);
+  const [voiceMode, setVoiceMode] = useState<VoiceMode>(initial.voiceMode);
   const [lastFeedback, setLastFeedback] = useState<CallFeedback | null>(null);
 
   // Header hidden by default during active gameplay to maximize card & keypad space
@@ -95,11 +97,35 @@ export function App() {
   }, [themeMode]);
 
   // Keep latest state ref for synchronous flush on pagehide/beforeunload
-  const stateRef = useRef({ cards, calledNumbers, winModes, soundEnabled, keypadSide, themeMode });
+  const stateRef = useRef({
+    cards,
+    calledNumbers,
+    winModes,
+    soundEnabled,
+    keypadSide,
+    themeMode,
+    voiceMode,
+  });
   useEffect(() => {
-    stateRef.current = { cards, calledNumbers, winModes, soundEnabled, keypadSide, themeMode };
-    savePersistedState({ cards, calledNumbers, winModes, soundEnabled, keypadSide, themeMode });
-  }, [cards, calledNumbers, winModes, soundEnabled, keypadSide, themeMode]);
+    stateRef.current = {
+      cards,
+      calledNumbers,
+      winModes,
+      soundEnabled,
+      keypadSide,
+      themeMode,
+      voiceMode,
+    };
+    savePersistedState({
+      cards,
+      calledNumbers,
+      winModes,
+      soundEnabled,
+      keypadSide,
+      themeMode,
+      voiceMode,
+    });
+  }, [cards, calledNumbers, winModes, soundEnabled, keypadSide, themeMode, voiceMode]);
 
   // Extra persistence safeguard on page hide & cross-tab storage sync
   useEffect(() => {
@@ -117,6 +143,7 @@ export function App() {
       setSoundEnabled(synced.soundEnabled);
       setKeypadSide(synced.keypadSide);
       setThemeMode(synced.themeMode);
+      setVoiceMode(synced.voiceMode);
     };
 
     window.addEventListener('pagehide', flushNow);
@@ -617,13 +644,17 @@ export function App() {
 
             {/* Built-in Numeric Keypad Column (side-by-side on Z Fold & desktop, docked bottom on portrait phone) */}
             <NumberCallerBar
+              cards={cards}
               calledNumbers={calledNumbers}
+              calledSet={calledSet}
               lastFeedback={lastFeedback}
               keyboardActive={!anyModalOpen}
               keypadSide={keypadSide}
+              voiceMode={voiceMode}
               onToggleKeypadSide={() =>
                 setKeypadSide((prev) => (prev === 'right' ? 'left' : 'right'))
               }
+              onChangeVoiceMode={setVoiceMode}
               onCallNumber={handleCallNumber}
               onRemoveNumber={handleRemoveNumber}
               onOpenBoard={() => setIsBoardOpen(true)}

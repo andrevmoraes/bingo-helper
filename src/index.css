@@ -3234,3 +3234,183 @@ select:focus-visible {
   background: #1ba1e2;
   color: #ffffff;
 }
+
+
+/* ============================================================================
+   VOICE RECOGNITION (SALÃO) CONTROLS — LIGHT & OLED WINDOWS PHONE 8.1 DARK
+   ============================================================================ */
+.voice-suggestion-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--accent-cobalt-soft);
+  border: 1.5px solid var(--accent-cobalt);
+  animation: slideDownFade 0.16s ease-out;
+}
+
+.voice-suggestion-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.voice-ball {
+  padding: 2px 9px;
+  border-radius: var(--radius-full);
+  background: var(--accent-cobalt);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-weight: 800;
+  font-size: 0.84rem;
+  flex-shrink: 0;
+}
+
+.voice-suggestion-text {
+  font-size: 0.8rem;
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.voice-suggestion-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.voice-dismiss-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.voice-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+}
+
+.voice-status-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.voice-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-vermilion);
+  flex-shrink: 0;
+  animation: voicePulse 1.3s ease-in-out infinite;
+}
+
+.voice-status-text {
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.voice-mode-switch {
+  display: inline-flex;
+  background: var(--bg-subtle);
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.voice-mode-opt {
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.voice-mode-opt.active {
+  background: var(--ink-primary);
+  color: #ffffff;
+}
+
+.voice-btn-active {
+  animation: voiceBtnGlow 1.6s ease-in-out infinite;
+}
+
+@keyframes voicePulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.4;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes voiceBtnGlow {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+/* OLED Windows Phone 8.1 Metro Dark styles for Voice controls */
+:root[data-resolved-theme='dark'] .voice-suggestion-bar,
+:root[data-resolved-theme='dark'] .voice-ball,
+:root[data-resolved-theme='dark'] .voice-status-bar,
+:root[data-resolved-theme='dark'] .voice-mode-switch,
+:root[data-resolved-theme='dark'] .voice-mode-opt {
+  border-radius: 0;
+}
+
+:root[data-resolved-theme='dark'] .voice-suggestion-bar {
+  background: #062233;
+  border: 2px solid #1ba1e2;
+}
+
+:root[data-resolved-theme='dark'] .voice-ball {
+  background: #1ba1e2;
+}
+
+:root[data-resolved-theme='dark'] .voice-status-bar {
+  background: #0d0d0d;
+  border-color: #2e2e2e;
+}
+
+:root[data-resolved-theme='dark'] .voice-mode-switch {
+  background: #161616;
+  border-color: #333333;
+}
+
+:root[data-resolved-theme='dark'] .voice-mode-opt.active {
+  background: #1ba1e2;
+  color: #ffffff;
+}
+
+:root[data-resolved-theme='dark'] .voice-live-dot {
+  background: #e51400;
+  border-radius: 0;
+}

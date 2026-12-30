@@ -10,6 +10,7 @@ const BACKUP_STORAGE_KEY = 'bingo-helper:v1:backup';
 
 export type KeypadSide = 'right' | 'left';
 export type ThemeMode = 'system' | 'light' | 'dark';
+export type VoiceMode = 'confirm' | 'auto';
 
 export interface PersistedState {
   schemaVersion: number;
@@ -21,6 +22,7 @@ export interface PersistedState {
   soundEnabled: boolean;
   keypadSide: KeypadSide;
   themeMode: ThemeMode;
+  voiceMode: VoiceMode;
   updatedAt: number;
 }
 
@@ -36,6 +38,7 @@ export const DEFAULT_PERSISTED_STATE: PersistedState = {
   soundEnabled: true,
   keypadSide: 'right',
   themeMode: 'system',
+  voiceMode: 'confirm',
   updatedAt: 0,
 };
 
@@ -137,6 +140,7 @@ export function parsePersistedPayload(raw: string | null): PersistedState | null
     const keypadSide: KeypadSide = parsed.keypadSide === 'left' ? 'left' : 'right';
     const themeMode: ThemeMode =
       parsed.themeMode === 'dark' || parsed.themeMode === 'light' ? parsed.themeMode : 'system';
+    const voiceMode: VoiceMode = parsed.voiceMode === 'auto' ? 'auto' : 'confirm';
     const updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now();
 
     return {
@@ -148,6 +152,7 @@ export function parsePersistedPayload(raw: string | null): PersistedState | null
       soundEnabled,
       keypadSide,
       themeMode,
+      voiceMode,
       updatedAt,
     };
   } catch {
@@ -183,6 +188,7 @@ export interface SaveableStateInput {
   soundEnabled: boolean;
   keypadSide?: KeypadSide;
   themeMode?: ThemeMode;
+  voiceMode?: VoiceMode;
 }
 
 function normalizeToPayload(state: SaveableStateInput): PersistedState {
@@ -196,6 +202,7 @@ function normalizeToPayload(state: SaveableStateInput): PersistedState {
     soundEnabled: state.soundEnabled,
     keypadSide: state.keypadSide ?? 'right',
     themeMode: state.themeMode ?? 'system',
+    voiceMode: state.voiceMode ?? 'confirm',
     updatedAt: Date.now(),
   };
 }

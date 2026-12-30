@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
   Check,
@@ -8,20 +8,31 @@ import {
   Delete,
   Grid3x3,
   Keyboard,
+  Mic,
+  MicOff,
   RotateCcw,
   Undo2,
   X,
 } from 'lucide-react';
-import type { CallFeedback } from '../types/bingo';
-import type { KeypadSide } from '../utils/storage';
-import { formatBingoNumber, getLetterForNumber } from '../utils/bingoLogic';
+import type { BingoCard, CallFeedback } from '../types/bingo';
+import type { KeypadSide, VoiceMode } from '../utils/storage';
+import {
+  findCardsContainingNumber,
+  formatBingoNumber,
+  getLetterForNumber,
+} from '../utils/bingoLogic';
+import { useVoiceBingo } from '../hooks/useVoiceBingo';
 
 interface NumberCallerBarProps {
+  cards: BingoCard[];
   calledNumbers: number[];
+  calledSet: ReadonlySet<number>;
   lastFeedback: CallFeedback | null;
   keyboardActive: boolean;
   keypadSide: KeypadSide;
+  voiceMode: VoiceMode;
   onToggleKeypadSide: () => void;
+  onChangeVoiceMode: (mode: VoiceMode) => void;
   onCallNumber: (num: number) => void;
   onRemoveNumber: (num: number) => void;
   onOpenBoard: () => void;
@@ -33,11 +44,15 @@ const MOBILE_ROW_2 = ['6', '7', '8', '9', '0'] as const;
 const DESKTOP_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 
 export function NumberCallerBar({
+  cards,
   calledNumbers,
+  calledSet,
   lastFeedback,
   keyboardActive,
   keypadSide,
+  voiceMode,
   onToggleKeypadSide,
+  onChangeVoiceMode,
   onCallNumber,
   onRemoveNumber,
   onOpenBoard,
@@ -46,6 +61,17 @@ export function NumberCallerBar({
   const [digits, setDigits] = useState('');
   const [inputError, setInputError] = useState<string | null>(null);
   const [keypadExpanded, setKeypadExpanded] = useState(true);
+
+  const voice = useVoiceBingo({
+    mode: voiceMode,
+    calledSet,
+    onAutoCall: onCallNumber,
+  });
+
+  const suggestionMatches = useMemo(() => {
+    if (!voice.pendingSuggestion) return [];
+    return findCardsContainingNumber(cards, voice.pendingSuggestion.number);
+  }, [cards, voice.pendingSuggestion]);
 
   const parsedNum = digits.length > 0 ? parseInt(digits, 10) : null;
   const isValidNum = parsedNum !== null && parsedNum >= 1 && parsedNum <= 75;
@@ -56,7 +82,6 @@ export function NumberCallerBar({
     setInputError(null);
     setDigits((prev) => {
       if (prev.length >= 2) {
-        // Start a fresh number if visor already had 2 digits
         return d === '0' ? '' : d;
       }
       if (prev === '' && d === '0') {
@@ -129,8 +154,87 @@ export function NumberCallerBar({
       className={`caller-dock ${keypadExpanded ? 'is-expanded' : 'is-collapsed'}`}
       aria-label="Teclado numérico de números sorteados"
     >
+      {/* Voice suggestion banner (Mode 1: 1-tap Confirm) */}
+      {voice.pendingSuggestion && (
+        <div id="voice-suggestion-banner" className="voice-suggestion-bar" role="status" aria-live="polite">
+          <div className="voice-suggestion-info">
+            <span className="voice-ball">
+              {formatBingoNumber(voice.pendingSuggestion.number)}
+            </span>
+            <span className="voice-suggestion-text">
+              {suggestionMatches.length > 0 ? (
+                <>
+                  <strong>Você tem!</strong> ({suggestionMatches.map((h) => h.card.name).join(', ')})
+                </>
+              ) : (
+                'Ouvi no salão — confirmar?'
+              )}
+            </span>
+          </div>
+          <div className="voice-suggestion-actions">
+            <button
+              id="btn-voice-confirm"
+              type="button"
+              className="btn btn-emerald btn-sm"
+              onClick={voice.confirmSuggestion}
+            >
+              <Check size={14} />
+              <span>Marcar</span>
+            </button>
+            <button
+              id="btn-voice-dismiss"
+              type="button"
+              className="btn btn-ghost btn-icon voice-dismiss-btn"
+              onClick={voice.dismissSuggestion}
+              aria-label="Ignorar sugestão"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Active mic status + Confirmar/Auto switch (only shown when mic is ON) */}
+      {voice.isListening && (
+        <div className="voice-status-bar" role="status" aria-live="polite">
+          <div className="voice-status-left">
+            <span className="voice-live-dot" aria-hidden="true" />
+            <span className="voice-status-text">
+              {voice.lastTranscript ? `“${voice.lastTranscript}”` : 'Ouvindo números...'}
+            </span>
+          </div>
+
+          <div className="voice-mode-switch" role="group" aria-label="Modo de voz">
+            <button
+              id="btn-voice-mode-confirm"
+              type="button"
+              className={`voice-mode-opt ${voiceMode === 'confirm' ? 'active' : ''}`}
+              onClick={() => onChangeVoiceMode('confirm')}
+              aria-pressed={voiceMode === 'confirm'}
+            >
+              Confirmar
+            </button>
+            <button
+              id="btn-voice-mode-auto"
+              type="button"
+              className={`voice-mode-opt ${voiceMode === 'auto' ? 'active' : ''}`}
+              onClick={() => onChangeVoiceMode('auto')}
+              aria-pressed={voiceMode === 'auto'}
+            >
+              Auto
+            </button>
+          </div>
+        </div>
+      )}
+
+      {voice.voiceError && (
+        <div className="keypad-inline-error" role="alert">
+          {voice.voiceError}
+        </div>
+      )}
+
       {/* Feedback strip (compact on mobile, full on desktop) */}
-      {lastFeedback && (
+      {lastFeedback && !voice.pendingSuggestion && (
         <div
           id="call-feedback-banner"
           className={`feedback-strip ${
@@ -243,7 +347,7 @@ export function NumberCallerBar({
         </div>
       )}
 
-      {/* Built-in Keypad: Compact 2x5 on mobile, tactile 3x4 calculator on desktop */}
+      {/* Built-in Keypad: Compact 2x5 on portrait phones, square 3x4 on Z Fold & desktop */}
       {keypadExpanded && (
         <>
           <div className="keypad-grid-mobile" role="group" aria-label="Teclado numérico compacto">
@@ -318,8 +422,27 @@ export function NumberCallerBar({
         </>
       )}
 
-      {/* Quick utility row: Board 1-75 + New Round + Side Swap */}
+      {/* Quick utility row: Voice Listen + Board 1-75 + New Round + Side Swap */}
       <div className="keypad-tools-row">
+        <button
+          id="btn-voice-toggle"
+          type="button"
+          className={`btn btn-sm ${voice.isListening ? 'btn-primary voice-btn-active' : 'btn-secondary'}`}
+          onClick={voice.toggleListening}
+          disabled={!voice.isSupported}
+          title={
+            !voice.isSupported
+              ? 'Seu navegador não suporta reconhecimento de voz (use Chrome no Android)'
+              : voice.isListening
+                ? 'Parar de ouvir o salão'
+                : 'Ouvir números cantados no microfone'
+          }
+          aria-pressed={voice.isListening}
+        >
+          {voice.isListening ? <MicOff size={15} /> : <Mic size={15} />}
+          <span>{voice.isListening ? 'Parar' : 'Ouvir'}</span>
+        </button>
+
         <button
           id="btn-open-board"
           type="button"
@@ -398,8 +521,7 @@ export function NumberCallerBar({
       )}
 
       <p className="keypad-desktop-tip">
-        <Keyboard size={13} /> Dica: no computador você também pode digitar direto no teclado e
-        apertar Enter.
+        <Keyboard size={13} /> Dica: digite no teclado ou clique em Ouvir para reconhecer a voz.
       </p>
     </aside>
   );
