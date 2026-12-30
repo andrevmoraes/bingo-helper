@@ -58,6 +58,12 @@ export const WIN_MODES: ReadonlyArray<{
     description: 'Completa qualquer uma das 5 linhas horizontais.',
   },
   {
+    id: 'window',
+    label: 'Janelinha (em volta do livre)',
+    shortLabel: 'Janelinha',
+    description: 'Todos os 8 números ao redor do espaço livre central.',
+  },
+  {
     id: 'corners',
     label: 'Quatro Cantos',
     shortLabel: '4 Cantos',
@@ -195,6 +201,23 @@ function getPatternsForMode(mode: WinMode): PatternDef[] {
       return [...rows, ...cols, diagMain, diagAnti];
     case 'horizontal':
       return rows;
+    case 'window':
+      return [
+        {
+          name: 'Janelinha',
+          cells: [
+            { row: 1, col: 1 },
+            { row: 1, col: 2 },
+            { row: 1, col: 3 },
+            { row: 2, col: 1 },
+            { row: 2, col: 2 },
+            { row: 2, col: 3 },
+            { row: 3, col: 1 },
+            { row: 3, col: 2 },
+            { row: 3, col: 3 },
+          ],
+        },
+      ];
     case 'corners':
       return [
         {

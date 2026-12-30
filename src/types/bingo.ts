@@ -19,7 +19,7 @@ export interface BingoCard {
   createdAt: number;
 }
 
-export type WinMode = 'line' | 'full' | 'corners' | 'x' | 'horizontal';
+export type WinMode = 'line' | 'full' | 'corners' | 'x' | 'horizontal' | 'window';
 
 export interface CellCoord {
   row: number;

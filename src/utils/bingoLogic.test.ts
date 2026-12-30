@@ -93,6 +93,16 @@ describe('bingoLogic', () => {
 
     const fullWon = evaluateCard(SAMPLE_CARD, new Set(allNumbers), 'full');
     expect(fullWon.isWinner).toBe(true);
+
+    // Janelinha: 8 cells around center [2][2]
+    const windowNums = [17, 32, 47, 18, 48, 19, 34, 49];
+    const windowAlmost = evaluateCard(SAMPLE_CARD, new Set(windowNums.slice(0, 7)), 'window');
+    expect(windowAlmost.isWinner).toBe(false);
+    expect(windowAlmost.missingForWin).toEqual([49]);
+
+    const windowWon = evaluateCard(SAMPLE_CARD, new Set(windowNums), 'window');
+    expect(windowWon.isWinner).toBe(true);
+    expect(windowWon.winningPatternNames).toContain('Janelinha');
   });
 
   it('generates valid random cards and finds numbers across multiple cards', () => {

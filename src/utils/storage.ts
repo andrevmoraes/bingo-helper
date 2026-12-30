@@ -25,7 +25,7 @@ export interface PersistedState {
 }
 
 const VALID_COLORS = new Set<CardColor>(CARD_COLORS.map((c) => c.id));
-const VALID_MODES = new Set<WinMode>(['line', 'full', 'corners', 'x', 'horizontal']);
+const VALID_MODES = new Set<WinMode>(['line', 'full', 'corners', 'x', 'horizontal', 'window']);
 
 export const DEFAULT_PERSISTED_STATE: PersistedState = {
   schemaVersion: 3,
