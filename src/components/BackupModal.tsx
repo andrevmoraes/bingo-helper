@@ -6,7 +6,7 @@ import { exportStateAsJson, parsePersistedPayload, type PersistedState } from '.
 interface BackupModalProps {
   cards: BingoCard[];
   calledNumbers: number[];
-  winMode: WinMode;
+  winModes: WinMode[];
   soundEnabled: boolean;
   onRestoreState: (state: PersistedState) => void;
   onClose: () => void;
@@ -15,7 +15,7 @@ interface BackupModalProps {
 export function BackupModal({
   cards,
   calledNumbers,
-  winMode,
+  winModes,
   soundEnabled,
   onRestoreState,
   onClose,
@@ -31,7 +31,7 @@ export function BackupModal({
   }, []);
 
   const handleExport = () => {
-    const json = exportStateAsJson({ cards, calledNumbers, winMode, soundEnabled });
+    const json = exportStateAsJson({ cards, calledNumbers, winModes, soundEnabled });
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

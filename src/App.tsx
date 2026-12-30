@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, Flame, Layers, Plus, Sparkles, Trophy } from 'lucide-react';
+import {
+  Camera,
+  Check,
+  ChevronDown,
+  Flame,
+  Layers,
+  Menu,
+  Plus,
+  Sparkles,
+  Trophy,
+  X,
+} from 'lucide-react';
 import type { BingoCard, CallFeedback, CardColor, WinMode } from './types/bingo';
 import {
   CARD_COLORS,
@@ -33,11 +44,16 @@ export function App() {
 
   const [cards, setCards] = useState<BingoCard[]>(initial.cards);
   const [calledNumbers, setCalledNumbers] = useState<number[]>(initial.calledNumbers);
-  const [winMode, setWinMode] = useState<WinMode>(initial.winMode);
+  const [winModes, setWinModes] = useState<WinMode[]>(initial.winModes);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(initial.soundEnabled);
   const [keypadSide, setKeypadSide] = useState<KeypadSide>(initial.keypadSide);
   const [themeMode, setThemeMode] = useState<ThemeMode>(initial.themeMode);
   const [lastFeedback, setLastFeedback] = useState<CallFeedback | null>(null);
+
+  // Header hidden by default during active gameplay to maximize card & keypad space
+  const [showGameHeader, setShowGameHeader] = useState(false);
+  const [rulesMenuOpen, setRulesMenuOpen] = useState(false);
+  const rulesMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Mobile / foldable single-card focus ('all' shows every card stacked, or specific card ID)
   const [focusedCardId, setFocusedCardId] = useState<string>('first');
@@ -47,6 +63,22 @@ export function App() {
   const [isBoardOpen, setIsBoardOpen] = useState(false);
   const [isBackupOpen, setIsBackupOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<BingoCard | 'new' | null>(null);
+
+  // Close rules dropdown when clicking outside
+  useEffect(() => {
+    if (!rulesMenuOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (rulesMenuRef.current && !rulesMenuRef.current.contains(e.target as Node)) {
+        setRulesMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+    };
+  }, [rulesMenuOpen]);
 
   // Live system theme sync (matches Android/iOS dark mode automatically when themeMode === 'system')
   useEffect(() => {
@@ -63,11 +95,11 @@ export function App() {
   }, [themeMode]);
 
   // Keep latest state ref for synchronous flush on pagehide/beforeunload
-  const stateRef = useRef({ cards, calledNumbers, winMode, soundEnabled, keypadSide, themeMode });
+  const stateRef = useRef({ cards, calledNumbers, winModes, soundEnabled, keypadSide, themeMode });
   useEffect(() => {
-    stateRef.current = { cards, calledNumbers, winMode, soundEnabled, keypadSide, themeMode };
-    savePersistedState({ cards, calledNumbers, winMode, soundEnabled, keypadSide, themeMode });
-  }, [cards, calledNumbers, winMode, soundEnabled, keypadSide, themeMode]);
+    stateRef.current = { cards, calledNumbers, winModes, soundEnabled, keypadSide, themeMode };
+    savePersistedState({ cards, calledNumbers, winModes, soundEnabled, keypadSide, themeMode });
+  }, [cards, calledNumbers, winModes, soundEnabled, keypadSide, themeMode]);
 
   // Extra persistence safeguard on page hide & cross-tab storage sync
   useEffect(() => {
@@ -81,7 +113,7 @@ export function App() {
       if (!synced) return;
       setCards(synced.cards);
       setCalledNumbers(synced.calledNumbers);
-      setWinMode(synced.winMode);
+      setWinModes(synced.winModes);
       setSoundEnabled(synced.soundEnabled);
       setKeypadSide(synced.keypadSide);
       setThemeMode(synced.themeMode);
@@ -103,9 +135,9 @@ export function App() {
   const evaluatedCards = useMemo(() => {
     return cards.map((card) => ({
       card,
-      evaluation: evaluateCard(card, calledSet, winMode),
+      evaluation: evaluateCard(card, calledSet, winModes),
     }));
-  }, [cards, calledSet, winMode]);
+  }, [cards, calledSet, winModes]);
 
   const winners = useMemo(
     () => evaluatedCards.filter((item) => item.evaluation.isWinner),
@@ -120,19 +152,40 @@ export function App() {
     return cards[0].id;
   }, [cards, focusedCardId]);
 
-  // Play BINGO celebration chime only when a new winner appears
-  const prevWinnerIdsRef = useRef<Set<string>>(new Set(winners.map((w) => w.card.id)));
+  // Play BINGO celebration chime only when a new winning pattern is achieved
+  const prevWinSignatureRef = useRef<string>(
+    winners.map((w) => `${w.card.id}:${w.evaluation.winningPatternNames.join(',')}`).join('|')
+  );
   useEffect(() => {
-    const prev = prevWinnerIdsRef.current;
-    const hasNewWinner = winners.some((w) => !prev.has(w.card.id));
-    if (hasNewWinner && soundEnabled) {
+    const nextSig = winners
+      .map((w) => `${w.card.id}:${w.evaluation.winningPatternNames.join(',')}`)
+      .join('|');
+    if (nextSig && nextSig !== prevWinSignatureRef.current && soundEnabled) {
       playBingoSound();
     }
-    prevWinnerIdsRef.current = new Set(winners.map((w) => w.card.id));
+    prevWinSignatureRef.current = nextSig;
   }, [winners, soundEnabled]);
 
   const nextColor: CardColor = CARD_COLORS[cards.length % CARD_COLORS.length].id;
   const anyModalOpen = isScannerOpen || isBoardOpen || isBackupOpen || editingCard !== null;
+
+  const handleToggleWinMode = (mode: WinMode) => {
+    setWinModes((prev) => {
+      if (prev.includes(mode)) {
+        // Keep at least 1 active rule
+        if (prev.length === 1) return prev;
+        return prev.filter((m) => m !== mode);
+      }
+      return [...prev, mode];
+    });
+  };
+
+  const rulesSummaryText = useMemo(() => {
+    const labels = WIN_MODES.filter((m) => winModes.includes(m.id)).map((m) => m.shortLabel);
+    if (labels.length === 0) return 'Tradicional';
+    if (labels.length <= 2) return labels.join(' + ');
+    return `${labels[0]} +${labels.length - 1}`;
+  }, [winModes]);
 
   const handleCallNumber = (num: number) => {
     const letter = getLetterForNumber(num);
@@ -152,7 +205,7 @@ export function App() {
       savePersistedState({
         cards,
         calledNumbers: nextCalled,
-        winMode,
+        winModes,
         soundEnabled,
         keypadSide,
         themeMode,
@@ -182,7 +235,7 @@ export function App() {
     savePersistedState({
       cards,
       calledNumbers: nextCalled,
-      winMode,
+      winModes,
       soundEnabled,
       keypadSide,
       themeMode,
@@ -213,7 +266,7 @@ export function App() {
     savePersistedState({
       cards,
       calledNumbers: [],
-      winMode,
+      winModes,
       soundEnabled,
       keypadSide,
       themeMode,
@@ -231,13 +284,14 @@ export function App() {
     savePersistedState({
       cards: nextCards,
       calledNumbers,
-      winMode,
+      winModes,
       soundEnabled,
       keypadSide,
       themeMode,
     });
     setIsScannerOpen(false);
     setEditingCard(null);
+    setShowGameHeader(false);
   };
 
   const handleDeleteCard = (card: BingoCard) => {
@@ -248,7 +302,7 @@ export function App() {
     savePersistedState({
       cards: nextCards,
       calledNumbers,
-      winMode,
+      winModes,
       soundEnabled,
       keypadSide,
       themeMode,
@@ -263,10 +317,11 @@ export function App() {
     setFocusedCardId(demo1.id);
     setCalledNumbers([]);
     setLastFeedback(null);
+    setShowGameHeader(false);
     savePersistedState({
       cards: nextCards,
       calledNumbers: [],
-      winMode,
+      winModes,
       soundEnabled,
       keypadSide,
       themeMode,
@@ -276,7 +331,7 @@ export function App() {
   const handleRestoreState = (restored: PersistedState) => {
     setCards(restored.cards);
     setCalledNumbers(restored.calledNumbers);
-    setWinMode(restored.winMode);
+    setWinModes(restored.winModes);
     setSoundEnabled(restored.soundEnabled);
     setKeypadSide(restored.keypadSide);
     setThemeMode(restored.themeMode);
@@ -284,7 +339,7 @@ export function App() {
     savePersistedState({
       cards: restored.cards,
       calledNumbers: restored.calledNumbers,
-      winMode: restored.winMode,
+      winModes: restored.winModes,
       soundEnabled: restored.soundEnabled,
       keypadSide: restored.keypadSide,
       themeMode: restored.themeMode,
@@ -299,19 +354,23 @@ export function App() {
     (item) => !item.evaluation.isWinner && item.evaluation.missingForWin.length > 0
   ).length;
 
+  const isHeaderVisible = cards.length === 0 || showGameHeader;
+
   return (
     <div className={`app-shell ${cards.length > 0 ? 'has-active-game' : ''}`}>
-      <Header
-        cardCount={cards.length}
-        calledCount={calledNumbers.length}
-        soundEnabled={soundEnabled}
-        themeMode={themeMode}
-        onToggleSound={() => setSoundEnabled((prev) => !prev)}
-        onCycleTheme={handleCycleTheme}
-        onOpenBackup={() => setIsBackupOpen(true)}
-        onOpenScanner={() => setIsScannerOpen(true)}
-        onOpenManualCreate={() => setEditingCard('new')}
-      />
+      {isHeaderVisible && (
+        <Header
+          cardCount={cards.length}
+          calledCount={calledNumbers.length}
+          soundEnabled={soundEnabled}
+          themeMode={themeMode}
+          onToggleSound={() => setSoundEnabled((prev) => !prev)}
+          onCycleTheme={handleCycleTheme}
+          onOpenBackup={() => setIsBackupOpen(true)}
+          onOpenScanner={() => setIsScannerOpen(true)}
+          onOpenManualCreate={() => setEditingCard('new')}
+        />
+      )}
 
       <main className="app-main">
         {cards.length === 0 ? (
@@ -388,39 +447,90 @@ export function App() {
                   </span>
                 </div>
 
-                <div className="win-mode-group">
-                  <label className="win-mode-mobile-select-wrap" aria-label="Regra da rodada">
-                    <span>Regra:</span>
-                    <select
-                      id="select-mode-mobile"
-                      className="win-mode-mobile-select"
-                      value={winMode}
-                      onChange={(e) => setWinMode(e.target.value as WinMode)}
+                <div className="toolbar-controls-right">
+                  {/* Compact multi-rule dropdown for Mobile & Z Fold */}
+                  <div className="rules-dropdown-wrap" ref={rulesMenuRef}>
+                    <button
+                      id="btn-rules-menu"
+                      type="button"
+                      className={`btn btn-secondary btn-sm rules-trigger-btn ${
+                        rulesMenuOpen ? 'is-open' : ''
+                      }`}
+                      onClick={() => setRulesMenuOpen((prev) => !prev)}
+                      aria-expanded={rulesMenuOpen}
+                      aria-haspopup="menu"
                     >
-                      {WIN_MODES.map((mode) => (
-                        <option key={mode.id} value={mode.id}>
-                          {mode.shortLabel}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      <span className="rules-trigger-label">Regras:</span>
+                      <strong className="rules-trigger-value">{rulesSummaryText}</strong>
+                      <ChevronDown size={14} />
+                    </button>
 
-                  <div className="win-mode-pills" role="radiogroup" aria-label="Modo de vitória">
-                    {WIN_MODES.map((mode) => (
-                      <button
-                        key={mode.id}
-                        id={`btn-mode-${mode.id}`}
-                        type="button"
-                        role="radio"
-                        aria-checked={winMode === mode.id}
-                        className={`win-mode-pill ${winMode === mode.id ? 'active' : ''}`}
-                        onClick={() => setWinMode(mode.id)}
-                        title={mode.description}
-                      >
-                        {mode.shortLabel}
-                      </button>
-                    ))}
+                    {rulesMenuOpen && (
+                      <div className="rules-dropdown-panel" role="menu" aria-label="Selecionar regras">
+                        <div className="rules-dropdown-title">
+                          Selecione 1 ou mais regras da rodada
+                        </div>
+                        {WIN_MODES.map((mode) => {
+                          const checked = winModes.includes(mode.id);
+                          const isOnlyOne = checked && winModes.length === 1;
+                          return (
+                            <button
+                              key={mode.id}
+                              type="button"
+                              role="menuitemcheckbox"
+                              aria-checked={checked}
+                              className={`rules-option-item ${checked ? 'is-checked' : ''}`}
+                              onClick={() => handleToggleWinMode(mode.id)}
+                              disabled={isOnlyOne}
+                            >
+                              <span className="rules-checkbox" aria-hidden="true">
+                                {checked && <Check size={12} strokeWidth={3} />}
+                              </span>
+                              <span className="rules-option-text">
+                                <strong>{mode.shortLabel}</strong>
+                                <small>{mode.description}</small>
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
+
+                  {/* Multi-select toggle chips for wide desktop */}
+                  <div className="win-mode-pills" role="group" aria-label="Regras da rodada">
+                    {WIN_MODES.map((mode) => {
+                      const active = winModes.includes(mode.id);
+                      return (
+                        <button
+                          key={mode.id}
+                          id={`btn-mode-${mode.id}`}
+                          type="button"
+                          aria-pressed={active}
+                          className={`win-mode-pill ${active ? 'active' : ''}`}
+                          onClick={() => handleToggleWinMode(mode.id)}
+                          title={mode.description}
+                        >
+                          {mode.shortLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Compact menu toggle to show/hide top header on demand */}
+                  <button
+                    id="btn-toggle-header"
+                    type="button"
+                    className={`btn btn-secondary btn-icon btn-menu-toggle ${
+                      showGameHeader ? 'is-active' : ''
+                    }`}
+                    onClick={() => setShowGameHeader((prev) => !prev)}
+                    title={showGameHeader ? 'Ocultar cabeçalho' : 'Abrir menu (escanear, tema, som, backup)'}
+                    aria-label={showGameHeader ? 'Ocultar cabeçalho' : 'Abrir menu'}
+                    aria-expanded={showGameHeader}
+                  >
+                    {showGameHeader ? <X size={16} /> : <Menu size={16} />}
+                  </button>
                 </div>
               </div>
 
@@ -555,7 +665,7 @@ export function App() {
         <BackupModal
           cards={cards}
           calledNumbers={calledNumbers}
-          winMode={winMode}
+          winModes={winModes}
           soundEnabled={soundEnabled}
           onRestoreState={handleRestoreState}
           onClose={() => setIsBackupOpen(false)}

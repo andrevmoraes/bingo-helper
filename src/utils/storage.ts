@@ -15,7 +15,9 @@ export interface PersistedState {
   schemaVersion: number;
   cards: BingoCard[];
   calledNumbers: number[];
+  /** Kept for backward compatibility with older backups */
   winMode: WinMode;
+  winModes: WinMode[];
   soundEnabled: boolean;
   keypadSide: KeypadSide;
   themeMode: ThemeMode;
@@ -26,10 +28,11 @@ const VALID_COLORS = new Set<CardColor>(CARD_COLORS.map((c) => c.id));
 const VALID_MODES = new Set<WinMode>(['line', 'full', 'corners', 'x', 'horizontal']);
 
 export const DEFAULT_PERSISTED_STATE: PersistedState = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   cards: [],
   calledNumbers: [],
   winMode: 'line',
+  winModes: ['line'],
   soundEnabled: true,
   keypadSide: 'right',
   themeMode: 'system',
@@ -77,11 +80,28 @@ function sanitizeCard(raw: unknown, fallbackIndex: number): BingoCard | null {
     typeof obj.color === 'string' && VALID_COLORS.has(obj.color as CardColor)
       ? (obj.color as CardColor)
       : CARD_COLORS[fallbackIndex % CARD_COLORS.length].id;
-  const createdAt = typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
-    ? obj.createdAt
-    : Date.now();
+  const createdAt =
+    typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
+      ? obj.createdAt
+      : Date.now();
 
   return { id, name, color, grid, createdAt };
+}
+
+function sanitizeWinModes(rawModes: unknown, fallbackSingle: unknown): WinMode[] {
+  const result: WinMode[] = [];
+  if (Array.isArray(rawModes)) {
+    for (const m of rawModes) {
+      if (typeof m === 'string' && VALID_MODES.has(m as WinMode) && !result.includes(m as WinMode)) {
+        result.push(m as WinMode);
+      }
+    }
+  }
+  if (result.length > 0) return result;
+  if (typeof fallbackSingle === 'string' && VALID_MODES.has(fallbackSingle as WinMode)) {
+    return [fallbackSingle as WinMode];
+  }
+  return ['line'];
 }
 
 /**
@@ -111,11 +131,8 @@ export function parsePersistedPayload(raw: string | null): PersistedState | null
       }
     }
 
-    const winMode: WinMode =
-      typeof parsed.winMode === 'string' && VALID_MODES.has(parsed.winMode as WinMode)
-        ? (parsed.winMode as WinMode)
-        : 'line';
-
+    const winModes = sanitizeWinModes(parsed.winModes, parsed.winMode);
+    const winMode = winModes[0];
     const soundEnabled = typeof parsed.soundEnabled === 'boolean' ? parsed.soundEnabled : true;
     const keypadSide: KeypadSide = parsed.keypadSide === 'left' ? 'left' : 'right';
     const themeMode: ThemeMode =
@@ -123,10 +140,11 @@ export function parsePersistedPayload(raw: string | null): PersistedState | null
     const updatedAt = typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now();
 
     return {
-      schemaVersion: 2,
+      schemaVersion: 3,
       cards,
       calledNumbers,
       winMode,
+      winModes,
       soundEnabled,
       keypadSide,
       themeMode,
@@ -157,27 +175,35 @@ export function loadPersistedState(): PersistedState {
   return DEFAULT_PERSISTED_STATE;
 }
 
-export function savePersistedState(
-  state: Omit<PersistedState, 'schemaVersion' | 'updatedAt' | 'keypadSide' | 'themeMode'> & {
-    keypadSide?: KeypadSide;
-    themeMode?: ThemeMode;
-  }
-): boolean {
-  if (typeof window === 'undefined') return false;
+export interface SaveableStateInput {
+  cards: BingoCard[];
+  calledNumbers: number[];
+  winModes?: WinMode[];
+  winMode?: WinMode;
+  soundEnabled: boolean;
+  keypadSide?: KeypadSide;
+  themeMode?: ThemeMode;
+}
 
-  const payload: PersistedState = {
-    schemaVersion: 2,
+function normalizeToPayload(state: SaveableStateInput): PersistedState {
+  const winModes = sanitizeWinModes(state.winModes, state.winMode);
+  return {
+    schemaVersion: 3,
     cards: state.cards,
     calledNumbers: state.calledNumbers,
-    winMode: state.winMode,
+    winMode: winModes[0],
+    winModes,
     soundEnabled: state.soundEnabled,
     keypadSide: state.keypadSide ?? 'right',
     themeMode: state.themeMode ?? 'system',
     updatedAt: Date.now(),
   };
+}
 
+export function savePersistedState(state: SaveableStateInput): boolean {
+  if (typeof window === 'undefined') return false;
   try {
-    const serialized = JSON.stringify(payload);
+    const serialized = JSON.stringify(normalizeToPayload(state));
     window.localStorage.setItem(STORAGE_KEY, serialized);
     window.localStorage.setItem(BACKUP_STORAGE_KEY, serialized);
     return true;
@@ -186,21 +212,6 @@ export function savePersistedState(
   }
 }
 
-export function exportStateAsJson(
-  state: Omit<PersistedState, 'schemaVersion' | 'updatedAt' | 'keypadSide' | 'themeMode'> & {
-    keypadSide?: KeypadSide;
-    themeMode?: ThemeMode;
-  }
-): string {
-  const payload: PersistedState = {
-    schemaVersion: 2,
-    cards: state.cards,
-    calledNumbers: state.calledNumbers,
-    winMode: state.winMode,
-    soundEnabled: state.soundEnabled,
-    keypadSide: state.keypadSide ?? 'right',
-    themeMode: state.themeMode ?? 'system',
-    updatedAt: Date.now(),
-  };
-  return JSON.stringify(payload, null, 2);
+export function exportStateAsJson(state: SaveableStateInput): string {
+  return JSON.stringify(normalizeToPayload(state), null, 2);
 }

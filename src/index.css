@@ -109,13 +109,10 @@ select:focus-visible {
   flex: 1;
 }
 
-/* Top Header */
+/* Top Header (non-sticky; hidden by default during active gameplay) */
 .app-header {
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  background: rgba(245, 240, 230, 0.92);
-  backdrop-filter: blur(12px);
+  position: static;
+  background: var(--bg-canvas);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -3033,4 +3030,207 @@ select:focus-visible {
     transform: scale(1);
     opacity: 1;
   }
+}
+
+
+/* ============================================================================
+   MULTI-RULE DROPDOWN & ON-DEMAND HEADER MENU TOGGLE
+   ============================================================================ */
+.toolbar-controls-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.rules-dropdown-wrap {
+  display: none;
+  position: relative;
+}
+
+.rules-trigger-btn {
+  height: 32px;
+  padding: 0 10px;
+  gap: 5px;
+  font-size: 0.78rem;
+  max-width: 100%;
+}
+
+.rules-trigger-label {
+  color: var(--ink-secondary);
+  font-weight: 600;
+}
+
+.rules-trigger-value {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 185px;
+}
+
+.rules-dropdown-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 55;
+  width: min(295px, calc(100vw - 24px));
+  background: var(--bg-surface);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  animation: slideDownFade 0.14s ease-out;
+}
+
+.rules-dropdown-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+  padding: 4px 6px 6px;
+}
+
+.rules-option-item {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ink-primary);
+  text-align: left;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.rules-option-item:hover:not(:disabled) {
+  background: var(--bg-inset);
+}
+
+.rules-option-item.is-checked {
+  background: var(--accent-cobalt-soft);
+  border-color: rgba(38, 87, 153, 0.28);
+}
+
+.rules-option-item:disabled {
+  opacity: 0.9;
+  cursor: default;
+}
+
+.rules-checkbox {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 5px;
+  border: 2px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.rules-option-item.is-checked .rules-checkbox {
+  background: var(--accent-cobalt);
+  border-color: var(--accent-cobalt);
+}
+
+.rules-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.rules-option-text strong {
+  font-size: 0.84rem;
+  line-height: 1.2;
+}
+
+.rules-option-text small {
+  font-size: 0.72rem;
+  color: var(--ink-secondary);
+  line-height: 1.3;
+}
+
+.btn-menu-toggle {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+
+.btn-menu-toggle.is-active {
+  background: var(--ink-primary);
+  border-color: var(--ink-primary);
+  color: #fff;
+}
+
+/* On Z Fold square & vertical mobile: show compact Rules dropdown + Menu toggle on 1 slim row */
+@media (max-width: 1079px) {
+  .rules-dropdown-wrap {
+    display: inline-block;
+  }
+
+  .toolbar-controls-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .cards-heading-group {
+    display: none;
+  }
+}
+
+/* Give the 5x5 card even more vertical room now that top header is hidden during gameplay */
+@media (min-width: 600px) and (max-width: 1079px) and (min-aspect-ratio: 7/10) {
+  .bingo-card {
+    max-width: min(100%, calc(100dvh - 105px), 560px);
+  }
+}
+
+@media (max-width: 599px), (max-width: 900px) and (max-aspect-ratio: 7/10) {
+  .bingo-card {
+    max-width: min(100%, calc(100dvh - 295px), 460px);
+  }
+}
+
+/* OLED Windows Phone 8.1 Metro overrides for multi-rule dropdown & menu toggle */
+:root[data-resolved-theme='dark'] .rules-dropdown-panel,
+:root[data-resolved-theme='dark'] .rules-option-item,
+:root[data-resolved-theme='dark'] .rules-checkbox,
+:root[data-resolved-theme='dark'] .rules-trigger-btn,
+:root[data-resolved-theme='dark'] .btn-menu-toggle {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:root[data-resolved-theme='dark'] .rules-dropdown-panel {
+  background: #000000;
+  border: 2px solid #1ba1e2;
+}
+
+:root[data-resolved-theme='dark'] .rules-option-item.is-checked {
+  background: #062233;
+  border-color: #1ba1e2;
+}
+
+:root[data-resolved-theme='dark'] .rules-option-item.is-checked .rules-checkbox {
+  background: #1ba1e2;
+  border-color: #1ba1e2;
+}
+
+:root[data-resolved-theme='dark'] .btn-menu-toggle.is-active {
+  background: #1ba1e2;
+  border-color: #1ba1e2;
+  color: #ffffff;
+}
+
+:root[data-resolved-theme='dark'] .win-mode-pill.active {
+  background: #1ba1e2;
+  color: #ffffff;
 }

@@ -231,6 +231,23 @@ function getPatternsForMode(mode: WinMode): PatternDef[] {
   }
 }
 
+function getPatternsForModes(modesInput: WinMode | readonly WinMode[]): PatternDef[] {
+  const modes = Array.isArray(modesInput) ? modesInput : [modesInput];
+  const seenNames = new Set<string>();
+  const combined: PatternDef[] = [];
+
+  for (const mode of modes) {
+    for (const pattern of getPatternsForMode(mode)) {
+      if (!seenNames.has(pattern.name)) {
+        seenNames.add(pattern.name);
+        combined.push(pattern);
+      }
+    }
+  }
+
+  return combined.length > 0 ? combined : getPatternsForMode('line');
+}
+
 export function isCellMarked(
   grid: BingoCellValue[][],
   row: number,
@@ -243,13 +260,13 @@ export function isCellMarked(
 }
 
 /**
- * Evaluates a bingo card against the set of called numbers and active win mode.
+ * Evaluates a bingo card against the set of called numbers and one or more active win modes.
  * Computes winning patterns, winning cells, exact "por 1!" missing numbers, and progress.
  */
 export function evaluateCard(
   card: BingoCard,
   calledSet: ReadonlySet<number>,
-  mode: WinMode
+  modes: WinMode | readonly WinMode[]
 ): CardEvaluation {
   let markedCount = 0;
   let totalNumbers = 0;
@@ -265,7 +282,7 @@ export function evaluateCard(
     }
   }
 
-  const patterns = getPatternsForMode(mode);
+  const patterns = getPatternsForModes(modes);
   const winningPatternNames: string[] = [];
   const winningCellKeys = new Set<string>();
   const missingNumbersSet = new Set<number>();
@@ -308,14 +325,17 @@ export function evaluateCard(
   }
 
   const isWinner = winningPatternNames.length > 0;
-  const missingForWin = isWinner ? [] : Array.from(missingNumbersSet).sort((a, b) => a - b);
+  const missingForWin = Array.from(missingNumbersSet).sort((a, b) => a - b);
 
   return {
     isWinner,
     winningPatternNames,
     winningCellKeys,
-    missingForWin,
-    almostWinCellKeys: isWinner ? new Set<string>() : almostWinCellKeys,
+    missingForWin: isWinner && patterns.length === winningPatternNames.length ? [] : missingForWin,
+    almostWinCellKeys:
+      isWinner && patterns.length === winningPatternNames.length
+        ? new Set<string>()
+        : almostWinCellKeys,
     markedCount,
     totalNumbers,
     bestPatternProgress,

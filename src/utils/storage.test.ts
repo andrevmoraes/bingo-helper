@@ -14,13 +14,14 @@ describe('storage persistence & migration', () => {
 
     const parsed = parsePersistedPayload(legacyV1);
     expect(parsed).not.toBeNull();
-    expect(parsed?.schemaVersion).toBe(2);
+    expect(parsed?.schemaVersion).toBe(3);
     expect(parsed?.cards).toHaveLength(1);
     expect(parsed?.cards[0].name).toBe('Cartela Antiga');
     expect(parsed?.cards[0].grid).toEqual(card.grid);
     // Deduplicates and removes invalid numbers while keeping valid ones in order
     expect(parsed?.calledNumbers).toEqual([5, 22, 40]);
     expect(parsed?.winMode).toBe('full');
+    expect(parsed?.winModes).toEqual(['full']);
     expect(parsed?.soundEnabled).toBe(false);
   });
 
